@@ -739,6 +739,105 @@ public sealed partial class PiProviderTests
         return Map(lines.ToArray());
     }
 
+    // Pi 1.7.0 JSON verification (openspec verify-pi-170-provider-json-rpc-integration, tasks 2.1, 2.2, 4.2 and 4.4). The
+    // pi170-json-* fixtures are trimmed from real pi 1.7.0 runs against a local OpenAI-compatible mock.
+
+    /// <summary>The stderr of pi 1.7.0 for a models.json with a string <c>contextWindow</c> (trimmed, the mock names kept).</summary>
+    private const string Pi170InvalidModelsJsonStandardError = """
+        Warning: models.json error: Invalid models.json schema:
+          - providers.mock.models.0.contextWindow: must be number
+
+        File: /tmp/pi-project/models.json
+        Error: Unknown provider "mock". Use --list-models to see available providers/models.
+        Warning: No models available. Use /login to log into a provider via OAuth or API key.
+        """;
+
+    [Test]
+    public void Pi170_extension_events_after_the_session_header_leave_the_messages_unchanged()
+    {
+        // The capture shows the header first and the session_start entry_appended after it; the messages must match the
+        // same stream without that event.
+        var withEvent = LoadLines("pi170-json-session-start");
+        var withoutEvent = withEvent.Where(line => !line.Contains("\"type\":\"entry_appended\"", StringComparison.Ordinal)).ToArray();
+        withoutEvent.Length.ShouldBe(withEvent.Length - 1);
+
+        var messages = Map(withEvent);
+
+        messages.Select(Describe).ShouldBe(Map(withoutEvent).Select(Describe));
+        messages.First().Type.ShouldBe("session.started");
+        messages.First().Content.GetRawText().ShouldContain("01a20000-0000-7000-8000-000000000001");
+        AssistantTexts(messages).ShouldBe(["Hello from the fake provider."]);
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public void Pi170_extension_events_before_the_session_header_still_identify_the_session_from_the_header()
+    {
+        // Not the order the capture shows (the header comes first). Synthetic: the spec scenario also covers an event that
+        // precedes the header, so the mapper's behavior for that ordering is pinned here too.
+        var lines = LoadLines("pi170-json-session-start");
+        var entryAppended = lines.Single(line => line.Contains("\"type\":\"entry_appended\"", StringComparison.Ordinal));
+        var withoutEvent = lines.Where(line => line != entryAppended).ToArray();
+        var eventFirst = new[] { entryAppended }.Concat(withoutEvent).ToArray();
+
+        var messages = Map(eventFirst);
+
+        messages.Select(Describe).ShouldBe(Map(withoutEvent).Select(Describe));
+        messages.Single(message => message.Type == "session.started").Content.GetRawText().ShouldContain("01a20000-0000-7000-8000-000000000001");
+    }
+
+    [Test]
+    public void Pi170_unrecognized_event_types_emit_no_message_are_not_invalid_output_and_do_not_fail_the_run()
+    {
+        var lines = LoadLines("pi170-json-text");
+        var unknownEvent = Line(new { type = "future_event", detail = "not mapped by the provider" });
+        var entryAppended = Line(new { type = "entry_appended", entry = new { type = "custom", customType = "note", data = new { } } });
+        var withUnknown = lines.Take(3).Concat([unknownEvent, entryAppended]).Concat(lines.Skip(3)).ToArray();
+
+        var messages = Map(withUnknown);
+
+        messages.Select(Describe).ShouldBe(Map(lines).Select(Describe));
+        messages.Any(message => message.Type == "terminal.failed").ShouldBeFalse();
+        messages.Last().Type.ShouldBe("terminal.completed");
+        messages.Last().Content.TryGetProperty("invalid_output_lines", out _).ShouldBeFalse();
+    }
+
+    [Test]
+    public void Pi170_invalid_models_json_on_stderr_with_exit_code_1_yields_terminal_failed_with_the_diagnostic()
+    {
+        // Pi 1.7.0 writes the diagnostic on standard error and nothing on standard output in --mode json.
+        var result = new ProcessResult(1, string.Empty, Pi170InvalidModelsJsonStandardError);
+
+        var messages = new PiJsonEventMapper().Normalize(result);
+
+        messages.Count.ShouldBe(1);
+        var failed = messages.Single();
+        failed.Type.ShouldBe("terminal.failed");
+        failed.Content.GetProperty("exit_code").GetInt32().ShouldBe(1);
+        failed.Content.GetProperty("stderr").GetString().ShouldContain("providers.mock.models.0.contextWindow: must be number");
+        failed.Content.GetProperty("text").GetString().ShouldContain("contextWindow: must be number");
+    }
+
+    [Test]
+    public void Pi170_run_without_a_models_json_diagnostic_produces_no_failure_through_this_path()
+    {
+        var text = string.Join('\n', LoadLines("pi170-json-text")) + "\n";
+
+        var messages = new PiJsonEventMapper().Normalize(new ProcessResult(0, text, string.Empty));
+
+        messages.Any(message => message.Type == "terminal.failed").ShouldBeFalse();
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    private static string[] LoadLines(string name)
+    {
+        return File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Pi", $"{name}.jsonl"))
+            .Where(static line => !string.IsNullOrWhiteSpace(line))
+            .ToArray();
+    }
+
+    private static string Describe(CliMessage message) => $"{message.Type} {message.Content.GetRawText()}";
+
     private static ProcessResult LoadFixture(string name, int exitCode = 0)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Pi", $"{name}.jsonl");

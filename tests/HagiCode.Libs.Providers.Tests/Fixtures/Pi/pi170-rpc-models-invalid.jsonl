@@ -1,0 +1,4 @@
+{"dir":"request","frame":{"id":"hagicode-get-state","type":"get_state"}}
+{"dir":"stderr","text":"Warning: models.json error: Invalid models.json schema:\n  - providers.mock.models.0.contextWindow: must be number\n\nFile: /tmp/pi-project\n"}
+{"dir":"stderr","text":"Error: Unknown provider \"mock\". Use --list-models to see available providers/models.\nWarning: No models available. Use /login to log into a provider via OAuth or API key. See:\n  /tmp/pi-project\n  /tmp/pi-project\n"}
+{"dir":"exit","code":1}
