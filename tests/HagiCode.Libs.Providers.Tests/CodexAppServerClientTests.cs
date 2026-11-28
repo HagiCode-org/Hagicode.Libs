@@ -952,6 +952,185 @@ public sealed class CodexAppServerClientTests
         environment["CODEX_API_KEY"].ShouldBe("key-1");
     }
 
+    [Test]
+    public async Task Child_thread_turn_notifications_from_0172_never_end_or_fill_the_active_turn()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        NotifyTurnStarted(server);
+        // A subagent's own turn runs on a different thread and turn id; the 0.172.0 capture sends it on the same connection.
+        server.Notify("turn/started", new JsonObject
+        {
+            ["threadId"] = "child-thread",
+            ["turn"] = new JsonObject { ["id"] = "child-turn", ["status"] = "inProgress", ["items"] = new JsonArray() }
+        });
+        server.Notify("item/completed", new JsonObject
+        {
+            ["threadId"] = "child-thread",
+            ["turnId"] = "child-turn",
+            ["item"] = new JsonObject { ["type"] = "agentMessage", ["id"] = "child-msg", ["text"] = "child" }
+        });
+        server.Notify("turn/completed", new JsonObject
+        {
+            ["threadId"] = "child-thread",
+            ["turn"] = new JsonObject { ["id"] = "child-turn", ["status"] = "completed", ["items"] = new JsonArray(), ["error"] = null }
+        });
+        server.Notify("item/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = TurnId,
+            ["item"] = new JsonObject { ["type"] = "agentMessage", ["id"] = "parent-msg", ["text"] = "parent-done" }
+        });
+        server.Notify("turn/completed", TurnCompleted("completed"));
+
+        var collected = await events;
+        collected.OfType<TurnCompletedEvent>().Count().ShouldBe(1);
+        collected.OfType<ItemCompletedEvent>().Select(completed => completed.Item.Id).ShouldBe(["parent-msg"]);
+        collected.Last().ShouldBeOfType<TurnCompletedEvent>().Result.ShouldBe("parent-done");
+    }
+
+    [Test]
+    public async Task Late_notifications_of_an_earlier_turn_from_0172_do_not_change_the_active_turn()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        NotifyTurnStarted(server);
+        // Stragglers from the previous turn of this thread, sent after the new turn has started.
+        server.Notify("item/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = "previous-turn",
+            ["item"] = new JsonObject { ["type"] = "agentMessage", ["id"] = "old-msg", ["text"] = "old-answer" }
+        });
+        server.Notify("thread/tokenUsage/updated", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = "previous-turn",
+            ["tokenUsage"] = new JsonObject { ["last"] = new JsonObject { ["inputTokens"] = 999, ["cachedInputTokens"] = 0, ["outputTokens"] = 999 } }
+        });
+        server.Notify("error", ErrorNotification("stale failure", "modelNotFound", willRetry: false));
+        server.Notify("turn/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turn"] = new JsonObject { ["id"] = "previous-turn", ["status"] = "failed", ["items"] = new JsonArray(), ["error"] = new JsonObject { ["message"] = "stale" } }
+        });
+        server.Notify("item/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = TurnId,
+            ["item"] = new JsonObject { ["type"] = "agentMessage", ["id"] = "new-msg", ["text"] = "new-answer" }
+        });
+        server.Notify("turn/completed", TurnCompleted("completed"));
+
+        var collected = await events;
+        collected.OfType<TurnFailedEvent>().ShouldBeEmpty();
+        collected.OfType<ItemCompletedEvent>().Select(completed => completed.Item.Id).ShouldBe(["new-msg"]);
+        var completedTurn = collected.Last().ShouldBeOfType<TurnCompletedEvent>();
+        completedTurn.Result.ShouldBe("new-answer");
+        completedTurn.Usage.InputTokens.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Retrying_error_from_0172_keeps_the_turn_open_and_the_final_failure_carries_its_message()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        NotifyTurnStarted(server);
+        server.Notify("error", ErrorNotification("Reconnecting... waiting for network", "responseStreamDisconnected", willRetry: true));
+        server.Notify("error", ErrorNotification("Reconnecting... 2/5 waiting for network", "responseStreamDisconnected", willRetry: true));
+        const string FinalMessage = "The 'no-such-model' model is not supported when using Codex with a ChatGPT account.";
+        server.Notify("error", ErrorNotification(FinalMessage, "modelNotFound", willRetry: false));
+        server.Notify("turn/completed", FailedTurn(FinalMessage));
+
+        var collected = await events;
+        collected.OfType<TurnFailedEvent>().Count().ShouldBe(1);
+        collected.OfType<TurnCompletedEvent>().ShouldBeEmpty();
+        collected.Last().ShouldBeOfType<TurnFailedEvent>().Error.Message.ShouldBe(FinalMessage);
+    }
+
+    [Test]
+    public async Task Failed_turn_without_its_own_error_uses_the_last_non_retrying_error_text()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        NotifyTurnStarted(server);
+        // A kind this provider has never seen before: the readable text must survive, not a generic failure.
+        server.Notify("error", ErrorNotification("Request was refused by a safety policy.", "someKindFromANewerCli", willRetry: false));
+        server.Notify("turn/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turn"] = new JsonObject { ["id"] = TurnId, ["status"] = "failed", ["items"] = new JsonArray(), ["error"] = null }
+        });
+
+        var last = (await events).Last();
+        last.ShouldBeOfType<TurnFailedEvent>().Error.Message.ShouldBe("Request was refused by a safety policy.");
+    }
+
+    [Test]
+    public async Task Json_rpc_error_response_to_turn_start_from_0172_surfaces_the_server_message()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        var request = await server.ExpectRequestAsync("turn/start", cts.Token);
+        server.Send(new JsonObject
+        {
+            ["id"] = request["id"]!.DeepClone(),
+            ["error"] = new JsonObject { ["code"] = -32600, ["message"] = "thread not found: thread-1" }
+        });
+
+        var error = await Should.ThrowAsync<InvalidOperationException>(async () => await events);
+        error.Message.ShouldBe("thread not found: thread-1");
+    }
+
+    private static JsonObject ErrorNotification(string message, string kind, bool willRetry) => new()
+    {
+        ["threadId"] = ThreadId,
+        ["turnId"] = TurnId,
+        ["error"] = new JsonObject { ["message"] = message, ["codexErrorInfo"] = kind, ["additionalDetails"] = null },
+        ["willRetry"] = willRetry
+    };
+
+    private static JsonObject FailedTurn(string message) => new()
+    {
+        ["threadId"] = ThreadId,
+        ["turn"] = new JsonObject
+        {
+            ["id"] = TurnId,
+            ["status"] = "failed",
+            ["items"] = new JsonArray(),
+            ["error"] = new JsonObject { ["message"] = message }
+        }
+    };
+
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(30));
 
     private static async Task<CodexUserQuestionResponse?> WaitForever(CancellationToken token)
