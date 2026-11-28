@@ -227,6 +227,35 @@ public sealed class OmpChatImageTests
     }
 
     [Test]
+    public async Task An_image_prompt_on_omp_19_2_1_sends_the_image_on_prompt_in_the_shape_omp_echoes_and_the_echo_is_not_steered()
+    {
+        // The 19.2.1 capture holds the echo of a prompt with one WebP image; the sent prompt itself is not in the capture, so the
+        // provider's frame is checked against the echoed image block's keys and the test's own PNG bytes.
+        var frames = OmpRpcCapture.ReadReplayFixture("image-prompt-19.2.1", withAskDialog: false);
+        var process = new ReplayRpcProcess(frames);
+        var provider = new ScriptedProvider(process);
+
+        var messages = await RunAsync(provider, Options(withImages: true, withHandler: false), "read it");
+
+        var written = process.Written.Select(ParseFrame).ToList();
+        written.Select(static frame => frame.GetProperty("type").GetString()).ShouldBe(new[] { "get_state", "prompt" });
+        var image = written[1].GetProperty("images")[0];
+        image.GetProperty("data").GetString().ShouldBe(ImageBase64);
+        image.GetProperty("mimeType").GetString().ShouldBe("image/png");
+
+        var echo = frames.Select(ParseFrame).Single(static frame =>
+            frame.GetProperty("type").GetString() == "message_start"
+            && frame.GetProperty("message").GetProperty("role").GetString() == "user");
+        var echoedImage = echo.GetProperty("message").GetProperty("content").EnumerateArray()
+            .Single(static block => block.GetProperty("type").GetString() == "image");
+        image.EnumerateObject().Select(static property => property.Name).ShouldBe(
+            echoedImage.EnumerateObject().Select(static property => property.Name), ignoreOrder: true);
+        OmpRpcProtocol.ReadSteeringUserMessageText(echo).ShouldBeNull();
+
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
     public async Task Rejected_prompt_fails_the_run_and_keeps_omp_diagnostic_without_image_bytes()
     {
         var process = new ReplayRpcProcess(

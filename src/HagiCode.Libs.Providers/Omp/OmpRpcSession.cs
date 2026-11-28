@@ -285,7 +285,11 @@ internal sealed class OmpPendingQuestions : IDisposable
             // WaitAsync keeps the timeout and the cancellation effective for a handler that ignores its token.
             var answer = await handlerTask.WaitAsync(handlerSource.Token).ConfigureAwait(false);
             var answers = answer?.ToAskAnswers(request);
-            response = answers is null ? null : OmpRpcProtocol.BuildAskAnswers(request.RequestId, answers);
+            response = answers is null
+                ? null
+                : request.IsForm
+                    ? OmpRpcProtocol.BuildFormAnswers(request.RequestId, request.Questions, answers)
+                    : OmpRpcProtocol.BuildAskAnswers(request.RequestId, answers);
         }
         catch (Exception) when (questionToken.IsCancellationRequested)
         {
@@ -926,22 +930,36 @@ internal sealed class OmpRpcSession
             return LineResult.None;
         }
 
-        if (method == OmpUserInputRequest.AskMethod)
+        // OMP 18 asks with an ask dialog, OMP 19 with one form for the whole call. Both are questions to the caller.
+        if (method is OmpUserInputRequest.AskMethod or OmpUserInputRequest.FormMethod)
         {
-            // Without a handler nobody can answer: the request is declined below, as an unreadable one is, and not yielded.
-            if (_settings.UserInputHandler is not null && OmpUserInputRequest.TryParse(request, out var question))
+            // Without a handler nobody can answer: the request is declined and not yielded, and the run ends as a normal abort.
+            if (_settings.UserInputHandler is null)
             {
-                // The handler starts before the caller sees the question, exactly as for Claude and Pi; its answer is written
-                // from its own task, so the read loop never waits for a person.
-                return _questions!.Start(question)
-                    ? LineResult.From([new CliMessage(OmpUserInputRequest.MessageType, request)])
-                    : LineResult.None;
+                _questions!.MarkHostCancelled();
+                await _writer.TrySendAsync(OmpRpcProtocol.BuildDialogCancelled(dialogId), cancellationToken).ConfigureAwait(false);
+                return LineResult.None;
             }
 
-            // An ask request this provider cannot read: nobody can answer it, so it is declined and OMP ends the run.
-            _questions!.MarkHostCancelled();
-            await _writer.TrySendAsync(OmpRpcProtocol.BuildDialogCancelled(dialogId), cancellationToken).ConfigureAwait(false);
-            return LineResult.None;
+            if (!OmpUserInputRequest.TryParseAny(request, out var question, out var reason))
+            {
+                // Nobody could answer a question in a shape this provider does not read, and the run would wait for it. It is
+                // declined, and the run fails with the reason so the caller can see what OMP sent.
+                Reject($"OMP sent a question this provider cannot read: {reason}", "ask");
+                _questions!.MarkHostCancelled();
+                await _writer.TrySendAsync(OmpRpcProtocol.BuildDialogCancelled(dialogId), cancellationToken).ConfigureAwait(false);
+                return LineResult.None;
+            }
+
+            // The handler starts before the caller sees the question, exactly as for Claude and Pi; its answer is written from its
+            // own task, so the read loop never waits for a person. A form is yielded in the ask shape the core reads.
+            if (!_questions!.Start(question))
+            {
+                return LineResult.None;
+            }
+
+            var yielded = question.IsForm ? question.ToAskFrame() : request;
+            return LineResult.From([new CliMessage(OmpUserInputRequest.MessageType, yielded)]);
         }
 
         // notify, setStatus, setWidget, setTitle, set_editor_text and open_url expect no response.

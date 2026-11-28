@@ -19,6 +19,12 @@ public sealed class OmpProviderSteeringTests
     private const string Late = "Also, end your answer with the single word LATE.";
     private const string Colour = "Which colour do you prefer?";
 
+    // The steer texts the 19.2.1 captures were sent with (the queue_update text of each capture); each test steers with its own.
+    private const string Stop19 = "Stop counting now and reply with only PINEAPPLE.";
+    private const string ToolWait19 = "After the command finishes, reply with only PINEAPPLE.";
+    private const string AskOpen19 = "After the answer, also reply with the word PINEAPPLE.";
+    private const string Settled19 = "Reply with only PINEAPPLE.";
+
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(20);
 
     private static readonly Func<OmpUserInputRequest, CancellationToken, Task<OmpUserInputResponse?>> NoAnswer =
@@ -116,6 +122,119 @@ public sealed class OmpProviderSteeringTests
         var outcome = run.Log.IndexOf("outcome:s1:NotConsumed");
         outcome.ShouldBeGreaterThanOrEqualTo(0);
         outcome.ShouldBeLessThan(run.Log.FindLastIndex(static entry => entry.StartsWith("message:", StringComparison.Ordinal)));
+    }
+
+    // ---------------------------------------------------------------- omp 19.2.1 captures (3.2)
+
+    [Test]
+    public async Task On_19_2_1_a_steer_while_the_agent_streams_is_consumed_once_and_leaves_the_message_stream_as_without_it()
+    {
+        var frames = Fixture19("steer-text-stream-19.2.1");
+        var gate = IndexOfLine(frames, IsQueueUpdateWithSteers);
+        var process = new ReplayProcess(frames).HoldBefore(gate, "steer");
+        var steering = new OmpRunSteering();
+
+        var run = Start(new ReplayProvider(process), Options(steering), Prompt);
+        await process.WaitUntilHeldAsync(gate);
+        (await steering.SteerAsync("s1", Stop19)).ShouldBe(OmpSteerResult.Sent);
+        await run.Completed;
+
+        run.Failure.ShouldBeNull();
+        run.Log.Where(static entry => entry.StartsWith("outcome:", StringComparison.Ordinal)).ToArray()
+            .ShouldBe(["outcome:s1:Consumed"]);
+        process.Written.Count(static line => line.Contains("\"type\":\"steer\"", StringComparison.Ordinal)).ShouldBe(1);
+
+        var baselineProcess = new ReplayProcess(WithoutSteerFrames(frames));
+        var baseline = Start(new ReplayProvider(baselineProcess), Options(), Prompt);
+        await baseline.Completed;
+
+        Describe(run.Messages).ShouldBe(Describe(baseline.Messages), "the steering message is not conversation output");
+    }
+
+    [Test]
+    public async Task On_19_2_1_a_steer_during_a_tool_call_keeps_the_real_tool_result_because_the_wait_mode_is_set_before_the_prompt()
+    {
+        var frames = Fixture19("steer-tool-call-wait-19.2.1");
+        var gate = IndexOfLine(frames, IsQueueUpdateWithSteers);
+        var process = new ReplayProcess(frames).HoldBefore(gate, "steer");
+        var steering = new OmpRunSteering();
+
+        var run = Start(new ReplayProvider(process), Options(steering), "Use the bash tool to run exactly: sleep 8; echo TOOLDONE.");
+        await process.WaitUntilHeldAsync(gate);
+        (await steering.SteerAsync("s1", ToolWait19)).ShouldBe(OmpSteerResult.Sent);
+        await run.Completed;
+
+        run.Failure.ShouldBeNull();
+        run.Log.ShouldContain("outcome:s1:Consumed");
+        Commands(process.Written).ShouldBe(["set_ask_dialog", "get_state", "set_interrupt_mode", "prompt", "steer"]);
+        run.Messages.Any(message => message.Content.GetRawText().Contains("Wall time: 6.04 seconds", StringComparison.Ordinal)).ShouldBeTrue();
+        run.Messages.Any(message => message.Content.GetRawText().Contains("Backgrounded early", StringComparison.Ordinal)).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task On_19_2_1_a_steer_during_an_open_form_closes_the_form_itself_and_no_answer_is_written()
+    {
+        // The changed pin of the 19.2.1 capture: omp answers the steer by closing the open form (a cancel frame for dialog-3 in the
+        // capture), and the ask tool ends with "Ask interrupted by message". The handler's token is cancelled, and the host writes
+        // no answer for the form.
+        var frames = Fixture19("steer-ask-open-19.2.1");
+        var gate = IndexOfLine(frames, IsQueueUpdateWithSteers);
+        var process = new ReplayProcess(frames).HoldBefore(gate, "steer");
+        var steering = new OmpRunSteering();
+        var handlerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = (OmpUserInputRequest _, CancellationToken token) =>
+        {
+            token.Register(() => handlerCancelled.TrySetResult());
+            handlerStarted.TrySetResult();
+            return new TaskCompletionSource<OmpUserInputResponse?>().Task;
+        };
+
+        var run = Start(new ReplayProvider(process), Options(steering, handler: handler), "Ask me the colour.");
+        await handlerStarted.Task.WaitAsync(TestTimeout);
+        await process.WaitUntilHeldAsync(gate);
+        (await steering.SteerAsync("s1", AskOpen19)).ShouldBe(OmpSteerResult.Sent);
+        await handlerCancelled.Task.WaitAsync(TestTimeout);
+        await run.Completed;
+
+        run.Failure.ShouldBeNull();
+        run.Log.ShouldContain("outcome:s1:Consumed");
+        process.Written.Any(static line => line.Contains("\"extension_ui_response\"", StringComparison.Ordinal)).ShouldBeFalse();
+        run.Messages.Any(message => message.Content.GetRawText().Contains("Ask interrupted by message", StringComparison.Ordinal)).ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task On_19_2_1_a_steer_accepted_before_the_run_ends_but_never_taken_into_it_is_reported_not_consumed_before_the_terminal_message()
+    {
+        var frames = WithoutSteeringMessages(Fixture19("steer-text-stream-19.2.1"));
+        var gate = IndexOfLine(frames, IsQueueUpdateWithSteers);
+        var process = new ReplayProcess(frames).HoldBefore(gate, "steer");
+        var steering = new OmpRunSteering();
+
+        var run = Start(new ReplayProvider(process), Options(steering), Prompt);
+        await process.WaitUntilHeldAsync(gate);
+        (await steering.SteerAsync("s1", Stop19)).ShouldBe(OmpSteerResult.Sent);
+        await run.Completed;
+
+        run.Failure.ShouldBeNull();
+        var outcome = run.Log.IndexOf("outcome:s1:NotConsumed");
+        outcome.ShouldBeGreaterThanOrEqualTo(0);
+        outcome.ShouldBeLessThan(run.Log.FindLastIndex(static entry => entry.StartsWith("message:", StringComparison.Ordinal)));
+    }
+
+    [Test]
+    public async Task On_19_2_1_a_steer_after_the_execution_settled_is_not_steerable_and_nothing_is_written()
+    {
+        // omp 19.2.1 would take this steer into a new run; the provider's window is closed by then, so it is refused here.
+        var process = new ReplayProcess(Fixture19("steer-after-settled-19.2.1"));
+        var steering = new OmpRunSteering();
+
+        var run = Start(new ReplayProvider(process), Options(steering), Prompt);
+        await run.Completed;
+
+        (await steering.SteerAsync("s1", Settled19)).ShouldBe(OmpSteerResult.NotSteerable);
+        process.Written.Any(static line => line.Contains("\"type\":\"steer\"", StringComparison.Ordinal)).ShouldBeFalse();
+        run.Log.Any(static entry => entry.StartsWith("outcome:", StringComparison.Ordinal)).ShouldBeFalse();
     }
 
     // ---------------------------------------------------------------- refusals (3.3, 3.8)
@@ -590,6 +709,9 @@ public sealed class OmpProviderSteeringTests
     }
 
     private static List<string> Fixture(string name) => OmpRpcCapture.ReadFixture(name).ToList();
+
+    /// <summary>A 19.2.1 capture with the replies its harness did not record (see <see cref="OmpRpcCapture.ReadReplayFixture" />).</summary>
+    private static List<string> Fixture19(string name) => OmpRpcCapture.ReadReplayFixture(name).ToList();
 
     private static JsonElement Parse(string line)
     {

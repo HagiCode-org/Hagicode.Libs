@@ -314,10 +314,11 @@ public sealed class OmpProviderUserQuestionTests
         warning.Message.ShouldContain("Unknown command: set_ask_dialog");
     }
 
-    // What omp 18.10.4 writes to standard error before its ready frame for an unknown model and for a --resume id that does
-    // not exist (it does not start a new session under that id).
+    // What omp writes to standard error before its ready frame for an unknown model and for a --resume id that does not exist
+    // (it does not start a new session under that id). The model line is omp 18.10.4's; the session lines are 18.10.4's and 19.2.1's.
     [TestCase("Model \"omniroute/claude/claude-nonexistent-9\" not found\n\nRun `omp models find <pattern>` to search, or `omp models` to list all.\n")]
     [TestCase("Error: Session \"01a1ffff-0000-7000-8000-000000000000\" not found.\nRun `omp --resume` without an argument to pick from recent sessions, or `omp` to start a new one.\n")]
+    [TestCase("Error: Session \"00000000-0000-0000-0000-000000000000\" not found.\nRun `omp --resume` without an argument to pick from recent sessions, or `omp` to start a new one.\n")]
     public async Task A_startup_failure_before_the_handshake_is_reported_not_retried(string standardError)
     {
         var process = new ScriptedOmpProcess();
@@ -376,6 +377,28 @@ public sealed class OmpProviderUserQuestionTests
         messages[0].Content.GetProperty("requested_session_id").GetString().ShouldBe(ResumedSessionId);
         messages[0].Content.GetProperty("resumeMode").GetString().ShouldBe("resumed");
         AssistantText(messages).ShouldContain("WORD=KIWI");
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task A_resumed_session_on_omp_19_2_1_is_reported_as_resumed_and_completes()
+    {
+        // The 19.2.1 resume capture: the session id it reports is the sanitized one of the capture notes, and the reply is "TWO".
+        const string ResumedSessionId = "01a00000-0000-7000-8000-000000000001";
+        var process = new ScriptedOmpProcess();
+        Scenario.From(OmpRpcCapture.ReadReplayFixture("resume-rpc-ui-19.2.1")).Attach(process);
+        var provider = new ScriptedProvider(process);
+
+        var messages = await CollectAsync(
+            provider,
+            RpcOptions(NoAnswer) with { NoSession = false, SessionId = ResumedSessionId },
+            "Reply with only the word TWO.");
+
+        provider.RpcContext!.Arguments.ShouldContain("--resume");
+        messages[0].Type.ShouldBe("session.resumed");
+        messages[0].Content.GetProperty("requested_session_id").GetString().ShouldBe(ResumedSessionId);
+        messages[0].Content.GetProperty("resumeMode").GetString().ShouldBe("resumed");
+        AssistantText(messages).ShouldContain("TWO");
         messages.Last().Type.ShouldBe("terminal.completed");
     }
 
@@ -1071,7 +1094,7 @@ public sealed class OmpProviderUserQuestionTests
     }
 
     [Test]
-    public async Task An_ask_request_that_cannot_be_read_is_declined_so_omp_ends_the_run_normally()
+    public async Task An_ask_request_that_cannot_be_read_is_declined_and_the_run_fails_with_the_reason()
     {
         var process = new ScriptedOmpProcess();
         var scenario = Scenario.From(Fixture("ask-cancelled"));
@@ -1088,11 +1111,211 @@ public sealed class OmpProviderUserQuestionTests
             }),
             "Ask me");
 
+        // The question is declined so OMP stops waiting, and the run fails with the reason instead of completing without an answer.
         handlerCalls.ShouldBe(0);
         messages.ShouldNotContain(static message => message.Type == OmpUserInputRequest.MessageType);
         process.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal))
             .ShouldBe("""{"type":"extension_ui_response","id":"15a577110e6a2562","cancelled":true}""");
+        messages.Last().Type.ShouldBe("terminal.failed");
+        messages.Last().Content.GetRawText().ShouldContain("cannot read: the ask request has no readable questions");
+    }
+
+    // ---------------------------------------------------------------- OMP 19 form dialog (2.3 to 2.6)
+
+    [Test]
+    public async Task A_form_dialog_reaches_the_handler_as_the_questions_the_ask_tool_asked_and_the_caller_gets_an_ask_message()
+    {
+        var process = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-two-questions-19.2.1")).Attach(process);
+        var requests = new List<OmpUserInputRequest>();
+
+        var messages = await CollectAsync(
+            new ScriptedProvider(process),
+            RpcOptions((request, _) =>
+            {
+                requests.Add(request);
+                return Task.FromResult<OmpUserInputResponse?>(Answers(("Colour", ["Blue"]), ("Size", ["Small"])));
+            }),
+            "Ask me");
+
+        var request = requests.ShouldHaveSingleItem();
+        request.IsForm.ShouldBeTrue();
+        request.RequestId.ShouldBe("dialog-2");
+        request.Questions.Select(static question => (question.Id, question.Question, question.MultiSelect)).ShouldBe(
+        [
+            ("color", "Colour", false),
+            ("size", "Size", false)
+        ]);
+        request.Questions[0].Options.ShouldBe([new OmpUserQuestionOption("Red", string.Empty), new OmpUserQuestionOption("Blue", string.Empty)]);
+        request.Questions[1].Options.ShouldBe([new OmpUserQuestionOption("Small", string.Empty), new OmpUserQuestionOption("Large", string.Empty)]);
+
+        // The caller reads the message in the ask shape, whichever dialog OMP sent.
+        var questionMessage = messages.Single(static message => message.Type == OmpUserInputRequest.MessageType);
+        OmpUserInputRequest.TryFromCliMessage(questionMessage, out var parsed).ShouldBeTrue();
+        parsed.RequestId.ShouldBe("dialog-2");
+        parsed.Questions.Select(static question => question.Question).ShouldBe(["Colour", "Size"]);
         messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task The_form_answers_are_written_as_data_keyed_by_each_control_name_in_request_order()
+    {
+        var process = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-two-questions-19.2.1")).Attach(process);
+
+        var messages = await CollectAsync(
+            new ScriptedProvider(process),
+            RpcOptions((_, _) => Task.FromResult<OmpUserInputResponse?>(Answers(("Size", ["Large"]), ("Colour", ["Blue"])))),
+            "Ask me");
+
+        process.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal)).ShouldBe(
+            """{"type":"extension_ui_response","id":"dialog-2","data":{"color":"Blue","size":"Large"}}""");
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task A_multi_select_form_answer_is_an_array_and_free_text_is_the_text_itself()
+    {
+        var multi = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-multi-select-19.2.1")).Attach(multi);
+        await CollectAsync(
+            new ScriptedProvider(multi),
+            RpcOptions((_, _) => Task.FromResult<OmpUserInputResponse?>(Answers(("Tags", ["alpha", "gamma"])))),
+            "Ask me");
+        multi.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal)).ShouldBe(
+            """{"type":"extension_ui_response","id":"dialog-2","data":{"tags":["alpha","gamma"]}}""");
+
+        var text = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-free-text-19.2.1")).Attach(text);
+        await CollectAsync(
+            new ScriptedProvider(text),
+            RpcOptions((_, _) => Task.FromResult<OmpUserInputResponse?>(Answers(("Note", ["a short note"])))),
+            "Ask me");
+        text.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal)).ShouldBe(
+            """{"type":"extension_ui_response","id":"dialog-2","data":{"note":"a short note"}}""");
+    }
+
+    [Test]
+    public async Task A_form_that_cannot_be_read_is_declined_and_the_run_fails_with_the_reason()
+    {
+        var process = new ScriptedOmpProcess();
+        var scenario = Scenario.From(Fixture("ask-one-question-19.2.1"));
+        var unreadable = """{"type":"extension_ui_request","id":"dialog-2","method":"form","html":"<form><fieldset><legend>Count</legend><input type=\"number\" name=\"count\"></fieldset></form>"}""";
+        (scenario with { UntilDialog = [.. scenario.UntilDialog.SkipLast(1), unreadable] }).Attach(process);
+        var handlerCalls = 0;
+
+        var messages = await CollectAsync(
+            new ScriptedProvider(process),
+            RpcOptions((_, _) =>
+            {
+                Interlocked.Increment(ref handlerCalls);
+                return Task.FromResult<OmpUserInputResponse?>(null);
+            }),
+            "Ask me");
+
+        handlerCalls.ShouldBe(0);
+        messages.ShouldNotContain(static message => message.Type == OmpUserInputRequest.MessageType);
+        process.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal))
+            .ShouldBe("""{"type":"extension_ui_response","id":"dialog-2","cancelled":true}""");
+        messages.Last().Type.ShouldBe("terminal.failed");
+        messages.Last().Content.GetProperty("text").GetString().ShouldContain("cannot read: the form control \"number\" named \"count\" is not supported");
+    }
+
+    [Test]
+    public async Task A_form_the_host_cancels_is_written_as_cancelled_and_omp_ends_the_run_as_aborted()
+    {
+        var process = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-cancelled-19.2.1")).Attach(process);
+
+        var messages = await CollectAsync(new ScriptedProvider(process), RpcOptions(NoAnswer), "Ask me");
+
+        process.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal))
+            .ShouldBe("""{"type":"extension_ui_response","id":"dialog-2","cancelled":true}""");
+        messages.Single(static message => message.Type == "tool.failed").Content.GetProperty("text").GetString()
+            .ShouldBe("Ask tool was cancelled by the user");
+        messages.ShouldNotContain(static message => message.Type == "terminal.failed");
+        var terminal = messages.Last();
+        terminal.Type.ShouldBe("terminal.completed");
+        terminal.Content.GetProperty("stop_reason").GetString().ShouldBe("aborted");
+    }
+
+    [Test]
+    public async Task A_form_omp_times_out_is_closed_by_omps_cancel_frame_and_no_answer_is_written()
+    {
+        // OMP's own timeout (the form's timeout is 3000 ms in the capture): OMP sends a cancel frame for the form and then
+        // submits the form's current values to the agent, so the host writes nothing and the handler's token is cancelled.
+        var lines = Fixture("ask-timed-out-19.2.1");
+        var process = new ScriptedOmpProcess();
+        Scenario.From(lines).Attach(process, emitAfterOn: "no-command-writes-this");
+        var handlerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = CollectAsync(
+            new ScriptedProvider(process),
+            RpcOptions((_, token) =>
+            {
+                token.Register(() => handlerCancelled.TrySetResult());
+                handlerStarted.TrySetResult();
+                return new TaskCompletionSource<OmpUserInputResponse?>().Task;
+            }),
+            "Ask me");
+
+        await handlerStarted.Task.WaitAsync(TestTimeout);
+        var cancelAt = lines.ToList().FindIndex(static line => line.Contains("\"method\":\"cancel\"", StringComparison.Ordinal));
+        process.Emit(lines.Skip(cancelAt));
+        await handlerCancelled.Task.WaitAsync(TestTimeout);
+        var messages = await run;
+
+        process.Written.Select(ScriptedOmpProcess.Parse).Select(static command => command.Type)
+            .ShouldBe(["set_ask_dialog", "get_state", "prompt"]);
+        messages.ShouldNotContain(static message => message.Type == "terminal.failed");
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task An_unoffered_single_choice_value_is_written_as_typed_and_omp_takes_it_as_the_answer()
+    {
+        // The capture sent {"color":"NOT-AN-OFFERED-VALUE"} to a radio group, and OMP echoed the value back as the answer
+        // ("User answers: ... NOT-AN-OFFERED-VALUE") instead of refusing it. The provider writes the typed text as the value of
+        // the control, which is what OMP accepted.
+        var process = new ScriptedOmpProcess();
+        Scenario.From(Fixture("ask-rejected-answers-19.2.1")).Attach(process);
+
+        var messages = await CollectAsync(
+            new ScriptedProvider(process),
+            RpcOptions((_, _) => Task.FromResult<OmpUserInputResponse?>(Answers(("Colour", ["NOT-AN-OFFERED-VALUE"])))),
+            "Ask me");
+
+        process.Written.Single(static line => line.Contains("extension_ui_response", StringComparison.Ordinal)).ShouldBe(
+            """{"type":"extension_ui_response","id":"dialog-2","data":{"color":"NOT-AN-OFFERED-VALUE"}}""");
+        messages.Last().Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task A_refused_set_ask_dialog_on_the_19_startup_falls_back_to_the_print_path_without_a_prompt()
+    {
+        // No 19.2.1 capture refused the opt-in (omp 19.2.1 accepted it in every run), so the refusal is the 18.10.4 reply put on
+        // the 19.2.1 startup. It pins the provider's fallback, not omp 19.2.1's behaviour.
+        var process = new ScriptedOmpProcess();
+        var scenario = Scenario.From(Fixture("ask-one-question-19.2.1")) with
+        {
+            AskDialogReply = """{"id":"hagicode-set-ask-dialog","type":"response","command":"set_ask_dialog","success":false,"error":"Unknown command: set_ask_dialog"}"""
+        };
+        scenario.Attach(process);
+        var provider = new ScriptedProvider(process);
+        var handlerCalls = 0;
+
+        await CollectAsync(
+            provider,
+            RpcOptions((_, _) =>
+            {
+                Interlocked.Increment(ref handlerCalls);
+                return Task.FromResult<OmpUserInputResponse?>(null);
+            }),
+            "Ask me");
+
+        process.Written.Select(ScriptedOmpProcess.Parse).Select(static command => command.Type).ShouldBe(["set_ask_dialog"]);
+        provider.PrintContext.ShouldNotBeNull();
+        handlerCalls.ShouldBe(0);
     }
 
     // ---------------------------------------------------------------- answer conversion (2.2)
@@ -1571,22 +1794,29 @@ public sealed class OmpProviderUserQuestionTests
         IReadOnlyList<string> UntilDialog,
         IReadOnlyList<string> AfterDialog)
     {
+        /// <summary>
+        /// The get_state reply the provider needs before it sends the prompt, for a capture that has none. The 19.2.1 ask and steer
+        /// captures were recorded without get_state (their harness sent set_ask_dialog and the prompt only), so the replay answers it
+        /// with the sanitized session id of the capture notes.
+        /// </summary>
+        private const string SynthesizedStateReply =
+            """{"id":"hagicode-get-state","type":"response","command":"get_state","success":true,"data":{"sessionId":"01a00000-0000-7000-8000-000000000001"}}""";
+
         public static Scenario From(IReadOnlyList<string> capture)
         {
             var lines = capture.ToList();
             var askReply = lines.FindIndex(static line => IsResponse(line, "set_ask_dialog"));
             var stateReply = lines.FindIndex(static line => IsResponse(line, "get_state"));
             var startup = lines.Take(askReply).ToArray();
-            if (stateReply < 0)
-            {
-                return new Scenario(startup, lines[askReply], string.Empty, lines.Skip(askReply + 1).ToArray(), []);
-            }
+            var state = stateReply < 0 ? SynthesizedStateReply : lines[stateReply];
+            var run = lines.Skip(stateReply < 0 ? askReply + 1 : stateReply + 1).ToList();
 
-            var run = lines.Skip(stateReply + 1).ToList();
-            var dialog = run.FindIndex(static line => line.Contains("\"method\":\"ask\"", StringComparison.Ordinal));
+            // OMP 18 asks with an ask dialog, OMP 19 with one form for the whole call; either one ends the part before the answer.
+            var dialog = run.FindIndex(static line => line.Contains("\"method\":\"ask\"", StringComparison.Ordinal)
+                                                     || line.Contains("\"method\":\"form\"", StringComparison.Ordinal));
             return dialog < 0
-                ? new Scenario(startup, lines[askReply], lines[stateReply], run, [])
-                : new Scenario(startup, lines[askReply], lines[stateReply], run.Take(dialog + 1).ToArray(), run.Skip(dialog + 1).ToArray());
+                ? new Scenario(startup, lines[askReply], state, run, [])
+                : new Scenario(startup, lines[askReply], state, run.Take(dialog + 1).ToArray(), run.Skip(dialog + 1).ToArray());
         }
 
         public static string SessionIdOf(IReadOnlyList<string> capture)

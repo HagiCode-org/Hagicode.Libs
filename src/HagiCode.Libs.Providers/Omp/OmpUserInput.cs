@@ -51,6 +51,87 @@ public sealed record OmpUserInputRequest(
     internal const string AskMethod = "ask";
 
     /// <summary>
+    /// The dialog method OMP 19 uses for the built-in ask tool: one HTML form that carries every question of the call.
+    /// </summary>
+    internal const string FormMethod = "form";
+
+    /// <summary>
+    /// Whether the request came as a <c>form</c> dialog rather than an <c>ask</c> dialog. A form is answered with its
+    /// <c>data</c> (one value per control name) instead of <c>answers</c>.
+    /// </summary>
+    internal bool IsForm { get; init; }
+
+    /// <summary>
+    /// Reads a question request of either shape: an <c>ask</c> dialog (OMP 18) or a <c>form</c> dialog (OMP 19).
+    /// </summary>
+    /// <param name="frame">The <c>extension_ui_request</c> frame.</param>
+    /// <param name="request">The request, when the frame is readable.</param>
+    /// <param name="reason">Why the frame is not readable, when it is not.</param>
+    internal static bool TryParseAny(JsonElement frame, out OmpUserInputRequest request, out string reason)
+    {
+        request = null!;
+        reason = string.Empty;
+        var method = ReadString(frame, "method");
+        if (method == AskMethod)
+        {
+            if (TryParse(frame, out request))
+            {
+                return true;
+            }
+
+            reason = "the ask request has no readable questions";
+            return false;
+        }
+
+        if (method != FormMethod)
+        {
+            reason = $"the dialog method \"{method ?? "(none)"}\" is not a question";
+            return false;
+        }
+
+        if (ReadString(frame, "id") is not { Length: > 0 } requestId
+            || ReadString(frame, "html") is not { Length: > 0 } html)
+        {
+            reason = "the form request has no id or html";
+            return false;
+        }
+
+        if (!OmpHtmlFormReader.TryRead(html, out var questions, out reason))
+        {
+            return false;
+        }
+
+        request = new OmpUserInputRequest(requestId, questions) { IsForm = true };
+        return true;
+    }
+
+    /// <summary>
+    /// The request as an <c>ask</c> frame, the shape <see cref="TryFromCliMessage" /> reads. The core consumer therefore sees the
+    /// same questions whichever dialog OMP sent.
+    /// </summary>
+    internal JsonElement ToAskFrame()
+    {
+        return JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+        {
+            ["type"] = MessageType,
+            ["id"] = RequestId,
+            ["method"] = AskMethod,
+            ["questions"] = Questions.Select(static question => new Dictionary<string, object?>
+            {
+                ["id"] = question.Id,
+                ["question"] = question.Question,
+                ["header"] = question.Header,
+                ["multi"] = question.MultiSelect,
+                ["options"] = question.Options.Select(static option => new Dictionary<string, object?>
+                {
+                    ["label"] = option.Label,
+                    ["description"] = option.Description
+                }).ToArray()
+            }).ToArray()
+        });
+    }
+
+    /// <summary>
     /// Reads an interactive question request from an <c>extension_ui_request</c> stream message.
     /// </summary>
     /// <returns>

@@ -56,11 +56,17 @@ public sealed class OmpProviderRealCliUserQuestionTests
         var request = requests.ShouldHaveSingleItem();
         request.Questions.Select(static question => question.Id).ShouldBe(["colour", "features"]);
         request.Questions[0].MultiSelect.ShouldBeFalse();
-        request.Questions[0].Header.ShouldBe("Colour");
         request.Questions[0].Options.Select(static option => option.Label).ShouldBe(["Red", "Blue"]);
         request.Questions[1].MultiSelect.ShouldBeTrue();
         request.Questions[1].Options.Select(static option => option.Label).ShouldBe(["Dark theme", "Mobile layout", "Offline mode"]);
-        request.Questions[1].Options.ShouldAllBe(static option => option.Description.Length > 0);
+
+        // The 18.10.4 ask carries a header and an option description; the 19.2.1 form has only a legend (no header) and an
+        // option's description only when its visible text differs from its value. Those two fields are asked for in the ask shape only.
+        if (!request.IsForm)
+        {
+            request.Questions[0].Header.ShouldBe("Colour");
+            request.Questions[1].Options.ShouldAllBe(static option => option.Description.Length > 0);
+        }
 
         run.Completed.ShouldBeTrue(run.Describe());
         var types = run.Messages.Select(static message => message.Type).ToList();

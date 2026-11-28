@@ -187,6 +187,45 @@ internal static class OmpRpcProtocol
     });
 
     /// <summary>
+    /// Answers a <c>form</c> request, the OMP 19 shape of the ask tool. Each question's answer goes under the name of its
+    /// control in <c>data</c>: one text for a single-choice or free-text question, one array for a multi-select question.
+    /// </summary>
+    /// <param name="dialogId">The id of the <c>form</c> request being answered.</param>
+    /// <param name="questions">The questions of the request, in order.</param>
+    /// <param name="answers">The answers from <see cref="OmpUserInputResponse.ToAskAnswers" />, in the same order.</param>
+    public static string BuildFormAnswers(
+        string dialogId,
+        IReadOnlyList<OmpUserQuestion> questions,
+        IReadOnlyList<OmpAskAnswer> answers)
+    {
+        var data = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var index = 0; index < questions.Count; index++)
+        {
+            data[questions[index].Id] = FormValue(questions[index], answers[index]);
+        }
+
+        return Serialize(new Dictionary<string, object?>
+        {
+            ["type"] = "extension_ui_response",
+            ["id"] = dialogId,
+            ["data"] = data
+        });
+    }
+
+    private static object FormValue(OmpUserQuestion question, OmpAskAnswer answer)
+    {
+        // Free text reaches the form as the text itself, in an array when the control takes several values.
+        var selected = answer.SelectedOptions.Count > 0 ? answer.SelectedOptions : null;
+        if (question.MultiSelect)
+        {
+            string[] values = selected is null ? [answer.CustomInput ?? string.Empty] : selected.ToArray();
+            return values;
+        }
+
+        return selected is null ? answer.CustomInput ?? string.Empty : selected[0];
+    }
+
+    /// <summary>
     /// Dismisses a dialog. For an <c>ask</c> request OMP ends the run as aborted; <c>select</c> and <c>input</c> resolve to
     /// <c>undefined</c>, <c>confirm</c> to <c>false</c>. The <c>timedOut</c> marker is never sent: OMP answers a timed-out
     /// <c>ask</c> with its recommended (or first) options and lets the agent go on, as if the user had chosen them.
@@ -199,13 +238,13 @@ internal static class OmpRpcProtocol
     });
 
     /// <summary>
-    /// Whether the dialog <paramref name="method" /> of an extension expects an <c>extension_ui_response</c>. The other
-    /// methods (<c>notify</c>, <c>setStatus</c>, <c>setWidget</c>, <c>setTitle</c>, <c>set_editor_text</c>,
-    /// <c>open_url</c>) are fire-and-forget.
+    /// Whether the dialog <paramref name="method" /> expects an <c>extension_ui_response</c>. The <c>ask</c> and <c>form</c>
+    /// methods are answered by the question path. The other methods (<c>notify</c>, <c>setStatus</c>, <c>setWidget</c>,
+    /// <c>setTitle</c>, <c>set_editor_text</c>, <c>open_url</c>) are fire-and-forget.
     /// </summary>
     public static bool ExpectsDialogResponse(string? method)
     {
-        return method is "select" or "confirm" or "input" or "editor";
+        return method is "select" or "confirm" or "input" or "editor" or "form";
     }
 
     public static string? ReadString(JsonElement element, string propertyName)

@@ -116,7 +116,8 @@ public sealed class OmpSteeringTests
 
         replies.ShouldNotBeEmpty();
         replies.ShouldAllBe(static reply => reply.RequestId.StartsWith("hagicode-steer-", StringComparison.Ordinal));
-        replies.Count(static reply => !reply.Success).ShouldBe(2, "steer-edge-cases answers a missing and a numeric message with success false");
+        replies.Count(static reply => !reply.Success).ShouldBe(4,
+            "steer-edge-cases answers a missing and a numeric message with success false, in 18.10.4 and again in 19.2.1");
 
         OmpRpcProtocol.TryReadSteerReply(
                 Parse("{\"id\":\"hagicode-steer-1\",\"type\":\"response\",\"command\":\"steer\",\"success\":true}"),
@@ -366,10 +367,11 @@ public sealed class OmpSteeringTests
     public void Every_steer_fixture_loads_and_each_of_its_frames_parses_as_one_json_object()
     {
         OmpRpcCapture.SteerFixtureNames.Count.ShouldBe(9);
+        OmpRpcCapture.Steer19FixtureNames.Count.ShouldBe(8);
 
-        foreach (var name in OmpRpcCapture.SteerFixtureNames)
+        foreach (var name in OmpRpcCapture.SteerFixtureNames.Concat(OmpRpcCapture.Steer19FixtureNames))
         {
-            var lines = OmpRpcCapture.ReadFixture(name);
+            var lines = OmpRpcCapture.ReadReplayFixture(name);
             lines.ShouldNotBeEmpty(name);
             foreach (var line in lines)
             {
@@ -378,6 +380,26 @@ public sealed class OmpSteeringTests
                 frame.TryGetProperty("type", out _).ShouldBeTrue(name);
             }
         }
+    }
+
+    [Test]
+    public void The_19_2_1_edge_case_replies_accept_the_first_steer_and_refuse_the_two_that_are_not_text()
+    {
+        // The steers 2 and 3 of the capture were sent after the run settled; their replies are the refusals of a missing message
+        // and of a number. The duplicate id "dup" is answered success both times (OMP does not reject a repeated id).
+        var replies = OmpRpcCapture.ReadFixture("steer-edge-cases-19.2.1")
+            .Select(Parse)
+            .Where(static frame => OmpRpcProtocol.TryReadSteerReply(frame, out _))
+            .Select(static frame =>
+            {
+                OmpRpcProtocol.TryReadSteerReply(frame, out var reply);
+                return (reply.RequestId, reply.Success);
+            })
+            .ToList();
+
+        replies.ShouldContain(("hagicode-steer-1", true));
+        replies.ShouldContain(("hagicode-steer-2", false));
+        replies.ShouldContain(("hagicode-steer-3", false));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -394,6 +416,14 @@ public sealed class OmpSteeringTests
         foreach (var name in OmpRpcCapture.SteerFixtureNames)
         {
             foreach (var line in OmpRpcCapture.ReadFixture(name))
+            {
+                yield return Parse(line);
+            }
+        }
+
+        foreach (var name in OmpRpcCapture.Steer19FixtureNames)
+        {
+            foreach (var line in OmpRpcCapture.ReadReplayFixture(name))
             {
                 yield return Parse(line);
             }
