@@ -49,6 +49,7 @@ public sealed class CiSetupStrategiesTests
         var command = Build(CliInstallKind.NativeInstaller, CliPlatform.Windows, ClaudeCode);
 
         command.FileName.ShouldBe("powershell");
+        command.Arguments.ShouldNotContain("-ExecutionPolicy"); // -Command is not subject to the execution policy
         command.Arguments[^1].ShouldContain(CiSetupStrategies.NativeWindowsInstallerUrl);
         command.Arguments[^1].ShouldEndWith(" 2.1.168");
     }

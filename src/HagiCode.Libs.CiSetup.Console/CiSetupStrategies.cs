@@ -215,8 +215,6 @@ public sealed class NativeInstallerStrategyInstaller : ICliStrategyInstaller
                 "powershell",
                 [
                     "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
                     "-Command",
                     $"& ([scriptblock]::Create((Invoke-RestMethod {CiSetupStrategies.NativeWindowsInstallerUrl}))){versionArgument}"
                 ],
