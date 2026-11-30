@@ -27,6 +27,8 @@ public sealed class AcpSessionClient : IAcpSessionClient
     private readonly string? _agentNameHint;
     private readonly IAcpTransportDiagnosticsSource? _diagnosticsSource;
     private readonly bool _suppressSessionLoadReplay;
+    private readonly bool _advertiseFileSystem;
+    private readonly bool _offerElicitationForm;
     private volatile bool _replaySuppressed;
     private JsonElement? _initializeResult;
     private Task? _notificationPumpTask;
@@ -51,16 +53,32 @@ public sealed class AcpSessionClient : IAcpSessionClient
     /// <c>session/load</c> returns, so every update after it reaches the caller. It applies only to this client, so other ACP
     /// providers keep their behaviour.
     /// </param>
+    /// <param name="advertiseFileSystem">
+    /// When <see langword="true" />, the initialize request advertises the <c>fs</c> capabilities. It is the default for every
+    /// provider; a provider whose agent runs its own file tools passes <see langword="false" />.
+    /// </param>
+    /// <param name="offerElicitationForm">
+    /// When <see langword="true" />, the initialize request advertises <c>clientCapabilities.elicitation.form</c>, which lets the
+    /// agent ask the client questions through <c>elicitation/create</c>. It is opt-in, so other providers keep their handshake.
+    /// </param>
+    /// <param name="elicitationRequestHandler">
+    /// Answers <c>elicitation/create</c> requests. Without it every such request is declined at once.
+    /// </param>
     public AcpSessionClient(
         IAcpTransport transport,
         string? agentNameHint = null,
         AcpPermissionRequestHandler? permissionRequestHandler = null,
         bool preferOneTimePermission = false,
-        bool suppressSessionLoadReplay = false)
+        bool suppressSessionLoadReplay = false,
+        bool advertiseFileSystem = true,
+        bool offerElicitationForm = false,
+        AcpElicitationRequestHandler? elicitationRequestHandler = null)
     {
         ArgumentNullException.ThrowIfNull(transport);
         _suppressSessionLoadReplay = suppressSessionLoadReplay;
-        _rpcClient = new AcpJsonRpcClient(transport, permissionRequestHandler, preferOneTimePermission);
+        _advertiseFileSystem = advertiseFileSystem;
+        _offerElicitationForm = offerElicitationForm;
+        _rpcClient = new AcpJsonRpcClient(transport, permissionRequestHandler, preferOneTimePermission, elicitationRequestHandler);
         _agentNameHint = Process.ArgumentValueNormalizer.NormalizeOptionalValue(agentNameHint);
         _diagnosticsSource = transport as IAcpTransportDiagnosticsSource;
     }
@@ -91,14 +109,7 @@ public sealed class AcpSessionClient : IAcpSessionClient
             new
             {
                 protocolVersion = 1,
-                clientCapabilities = new
-                {
-                    fs = new
-                    {
-                        readTextFile = true,
-                        writeTextFile = true
-                    }
-                },
+                clientCapabilities = BuildClientCapabilities(),
                 clientInfo = new
                 {
                     name = "HagiCode.Libs",
@@ -268,6 +279,47 @@ public sealed class AcpSessionClient : IAcpSessionClient
         IReadOnlyList<AcpImageBlock> images,
         CancellationToken cancellationToken = default)
     {
+        var promptResult = await SendPromptBlocksAsync(sessionId, prompt, images, cancellationToken).ConfigureAwait(false);
+        TryEnqueuePromptCompletedNotification(sessionId, promptResult);
+        return promptResult;
+    }
+
+    /// <inheritdoc />
+    public async Task<JsonElement> SendPromptWithCompletionMarkerAsync(
+        string sessionId,
+        string prompt,
+        IReadOnlyList<AcpImageBlock> images,
+        CancellationToken cancellationToken = default)
+    {
+        var promptResult = await SendPromptBlocksAsync(sessionId, prompt, images, cancellationToken).ConfigureAwait(false);
+
+        // Unlike SendPromptAsync, every answered prompt gets a marker, so a caller that reads the notifications in order sees the
+        // end of this prompt after all of its updates, whatever the stop reason (end_turn, cancelled, refusal).
+        if (promptResult.ValueKind == JsonValueKind.Object)
+        {
+            _rpcClient.EnqueueNotification(new AcpNotification(
+                "session/update",
+                JsonSerializer.SerializeToElement(new
+                {
+                    sessionId,
+                    update = new
+                    {
+                        sessionUpdate = "prompt_completed",
+                        stopReason = TryGetString(promptResult, "stopReason") ?? TryGetString(promptResult, "status")
+                    },
+                    result = promptResult
+                })));
+        }
+
+        return promptResult;
+    }
+
+    private async Task<JsonElement> SendPromptBlocksAsync(
+        string sessionId,
+        string prompt,
+        IReadOnlyList<AcpImageBlock> images,
+        CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(images);
@@ -291,7 +343,7 @@ public sealed class AcpSessionClient : IAcpSessionClient
             });
         }
 
-        var promptResult = await _rpcClient.InvokeAsync<JsonElement>(
+        return await _rpcClient.InvokeAsync<JsonElement>(
             "session/prompt",
             new
             {
@@ -299,9 +351,78 @@ public sealed class AcpSessionClient : IAcpSessionClient
                 prompt = promptBlocks
             },
             cancellationToken).ConfigureAwait(false);
+    }
 
-        TryEnqueuePromptCompletedNotification(sessionId, promptResult);
-        return promptResult;
+    /// <inheritdoc />
+    public async Task<JsonElement> SetConfigOptionAsync(
+        string sessionId,
+        string configId,
+        string value,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+
+        return await _rpcClient.InvokeAsync<JsonElement>(
+            "session/set_config_option",
+            new
+            {
+                sessionId,
+                configId,
+                value
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<JsonElement> SendRequestAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        return _rpcClient.InvokeAsync<JsonElement>(method, parameters, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<JsonElement> InvokeExtensionRequestAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
+    {
+        // ACP reserves the leading underscore for provider-specific methods; the name is sent exactly as given.
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        if (!method.StartsWith('_'))
+        {
+            throw new ArgumentException($"Extension method '{method}' must start with an underscore.", nameof(method));
+        }
+
+        return SendRequestAsync(method, parameters, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task CancelSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return _rpcClient.NotifyAsync("session/cancel", new { sessionId }, cancellationToken);
+    }
+
+    private JsonElement BuildClientCapabilities()
+    {
+        var capabilities = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (_advertiseFileSystem)
+        {
+            capabilities["fs"] = new
+            {
+                readTextFile = true,
+                writeTextFile = true
+            };
+        }
+
+        if (_offerElicitationForm)
+        {
+            capabilities["elicitation"] = new
+            {
+                form = new { }
+            };
+        }
+
+        return JsonSerializer.SerializeToElement(capabilities, SerializerOptions);
     }
 
     /// <inheritdoc />

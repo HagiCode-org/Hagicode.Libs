@@ -89,6 +89,87 @@ public interface IAcpSessionClient : IAsyncDisposable
     }
 
     /// <summary>
+    /// Sends one prompt with inline image blocks and always enqueues an end-of-prompt marker, whatever the stop reason.
+    /// The marker is a <c>session/update</c> notification whose update kind is <c>prompt_completed</c>, queued after every update
+    /// of the prompt. It is the only way for a caller to know, in wire order, that the prompt has finished.
+    /// </summary>
+    /// <param name="sessionId">The target session identifier.</param>
+    /// <param name="prompt">The prompt text.</param>
+    /// <param name="images">The inline images, sent in order after the text block.</param>
+    /// <param name="cancellationToken">Cancels the prompt request.</param>
+    /// <returns>The raw prompt result.</returns>
+    /// <exception cref="NotSupportedException">Thrown by implementations that do not support the end-of-prompt marker.</exception>
+    Task<JsonElement> SendPromptWithCompletionMarkerAsync(
+        string sessionId,
+        string prompt,
+        IReadOnlyList<AcpImageBlock> images,
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support the end-of-prompt marker.");
+    }
+
+    /// <summary>
+    /// Sets one session configuration option (<c>session/set_config_option</c>), such as the model, the effort or the mode.
+    /// </summary>
+    /// <param name="sessionId">The target session identifier.</param>
+    /// <param name="configId">The option identifier as the agent reported it in its configuration options.</param>
+    /// <param name="value">The value to select.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The raw result: the full option list after the change.</returns>
+    /// <exception cref="NotSupportedException">Thrown by implementations that do not support configuration options.</exception>
+    Task<JsonElement> SetConfigOptionAsync(
+        string sessionId,
+        string configId,
+        string value,
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support session configuration options.");
+    }
+
+    /// <summary>
+    /// Sends one request with the given method name and parameters and returns its raw result. The method name is sent unchanged,
+    /// so a caller can use methods this library does not know by name. The initialize request must have completed first.
+    /// </summary>
+    /// <param name="method">The method name.</param>
+    /// <param name="parameters">The request parameters.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The raw result.</returns>
+    Task<JsonElement> SendRequestAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support generic ACP requests.");
+    }
+
+    /// <summary>
+    /// Sends a provider-specific extension request, such as <c>_session/steering</c>. The method must start with an underscore,
+    /// which ACP reserves for extension methods; the name and the answer pass through unchanged.
+    /// </summary>
+    /// <param name="method">The extension method name, starting with an underscore.</param>
+    /// <param name="parameters">The request parameters.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The raw answer.</returns>
+    Task<JsonElement> InvokeExtensionRequestAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        if (!method.StartsWith('_'))
+        {
+            throw new ArgumentException($"Extension method '{method}' must start with an underscore.", nameof(method));
+        }
+
+        return SendRequestAsync(method, parameters, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends the <c>session/cancel</c> notification, which interrupts the running prompt of the session. The agent answers the
+    /// prompt with the cancelled stop reason.
+    /// </summary>
+    /// <param name="sessionId">The session whose prompt is cancelled.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    Task CancelSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support session cancellation.");
+    }
+
+    /// <summary>
     /// Streams inbound ACP notifications.
     /// </summary>
     /// <param name="cancellationToken">Cancels notification enumeration.</param>

@@ -17,6 +17,7 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly AcpPermissionRequestHandler? _permissionRequestHandler;
     private readonly bool _preferOneTimePermission;
+    private readonly AcpElicitationRequestHandler? _elicitationRequestHandler;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly ConcurrentDictionary<Task, byte> _inboundRequests = new();
 
@@ -44,14 +45,50 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
     /// When <see langword="true" />, the default answer picks a one-time allowance (<c>allow_once</c>) before a permanent one.
     /// It only applies to this client; <see langword="false" /> keeps the default order of <c>allow_always</c> first.
     /// </param>
+    /// <param name="elicitationRequestHandler">
+    /// Optional handler for <c>elicitation/create</c> server requests. Without a handler, or when it returns <see langword="null" />
+    /// or throws, the request is declined at once, so the agent never waits on it.
+    /// </param>
     public AcpJsonRpcClient(
         IAcpTransport transport,
         AcpPermissionRequestHandler? permissionRequestHandler = null,
-        bool preferOneTimePermission = false)
+        bool preferOneTimePermission = false,
+        AcpElicitationRequestHandler? elicitationRequestHandler = null)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _permissionRequestHandler = permissionRequestHandler;
         _preferOneTimePermission = preferOneTimePermission;
+        _elicitationRequestHandler = elicitationRequestHandler;
+    }
+
+    /// <summary>
+    /// Sends one JSON-RPC notification (a request without an id). The receiver does not answer it.
+    /// </summary>
+    /// <param name="method">The notification method name.</param>
+    /// <param name="parameters">The notification parameters.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async Task NotifyAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        EnsureConnected();
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WriteString("method", method);
+            if (parameters is not null)
+            {
+                writer.WritePropertyName("params");
+                JsonSerializer.Serialize(writer, parameters, _serializerOptions);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        await SendAsync(System.Text.Encoding.UTF8.GetString(stream.ToArray()), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -350,12 +387,26 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
                 _notifications.Writer.TryWrite(new AcpNotification(method, parameters.Clone()));
             }
 
+            if (string.Equals(method, "elicitation/create", StringComparison.OrdinalIgnoreCase) && _elicitationRequestHandler is not null)
+            {
+                // The form request is also published in stream order, wrapped with its JSON-RPC id, so a reader sees the question at
+                // its place among the session updates. The answer still goes back through the handler.
+                _notifications.Writer.TryWrite(new AcpNotification(
+                    method,
+                    JsonSerializer.SerializeToElement(new
+                    {
+                        requestId = GetRequestId(requestIdElement),
+                        parameters,
+                    })));
+            }
+
             var result = method switch
             {
                 "fs/read_text_file" => CreateReadTextFileResponse(parameters),
                 "fs/write_text_file" => await CreateWriteTextFileResponseAsync(parameters, cancellationToken).ConfigureAwait(false),
                 "session/request_permission" when _permissionRequestHandler is null => CreateRequestPermissionResponse(parameters, _preferOneTimePermission),
                 "session/request_permission" => await DecideRequestPermissionAsync(_permissionRequestHandler!, parameters, _preferOneTimePermission, cancellationToken).ConfigureAwait(false),
+                "elicitation/create" => await DecideElicitationAsync(_elicitationRequestHandler, parameters, GetRequestId(requestIdElement), cancellationToken).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"ACP inbound method '{method}' is not supported.")
             };
 
@@ -419,6 +470,50 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
                     outcome = "cancelled"
                 }
             });
+    }
+
+    /// <summary>
+    /// Answers an <c>elicitation/create</c> request. Accepted answers carry the content; every other outcome is a decline, so the
+    /// agent is never left waiting for an answer that will not come.
+    /// </summary>
+    private static async Task<JsonElement> DecideElicitationAsync(
+        AcpElicitationRequestHandler? handler,
+        JsonElement parameters,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (handler is null)
+        {
+            return JsonSerializer.SerializeToElement(new { action = "decline" });
+        }
+
+        var request = AcpElicitationRequest.FromParameters(parameters, requestId);
+        AcpElicitationDecision? decision;
+        try
+        {
+            var handlerTask = Task.Run(() => handler(request, cancellationToken), cancellationToken);
+            _ = handlerTask.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            decision = await handlerTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            decision = null;
+        }
+
+        if (decision is not { Accepted: true, Content: { } content })
+        {
+            return JsonSerializer.SerializeToElement(new { action = "decline" });
+        }
+
+        return JsonSerializer.SerializeToElement(new
+        {
+            action = "accept",
+            content
+        });
     }
 
     private async Task SendAsync(string payload, CancellationToken cancellationToken)
