@@ -456,6 +456,7 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
         var streamedAssistantText = new StringBuilder();
         var pendingQuestions = new Queue<AntigravityUserInputRequest>();
         var seenQuestionToolCallIds = new HashSet<string>(StringComparer.Ordinal);
+        var questionEchoFilter = new AntigravityQuestionEchoFilter();
         using var receiveUpdatesCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _ = CancelReceiveLoopWhenRunCompletesAsync(run, receiveUpdatesCancellation);
         await using var updateEnumerator = sessionClient.ReceiveNotificationsAsync(receiveUpdatesCancellation.Token)
@@ -534,13 +535,33 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
                 if (string.Equals(message.Type, AntigravityUserInputRequest.MessageType, StringComparison.Ordinal) &&
                     AntigravityUserInputRequest.TryFromCliMessage(message, out var question))
                 {
+                    // agy reports one ask_question call as a tool_call and again as a tool_call_update (status pending). Both map to a
+                    // question message, and a second one with the same id would reach the caller as another open question, so a
+                    // question is passed on once per tool call id. A card then holds one entry per question, and its answer
+                    // is not rejected for naming the same question id twice.
                     if (seenQuestionToolCallIds.Add(question.ToolCallId))
                     {
                         pendingQuestions.Enqueue(question);
+                        // agy repeats the question as plain text after the tool call. The form already shows it, so the copy is held back.
+                        foreach (var releasedMessage in questionEchoFilter.Flush())
+                        {
+                            yield return releasedMessage;
+                        }
+
+                        questionEchoFilter.Expect(question);
+                        yield return message;
                     }
 
-                    yield return message;
                     continue;
+                }
+
+                if (IsTerminalMessage(message.Type))
+                {
+                    // A copy that stopped short of the whole question is real agent text, so it is passed on before the turn ends.
+                    foreach (var releasedMessage in questionEchoFilter.Flush())
+                    {
+                        yield return releasedMessage;
+                    }
                 }
 
                 // A prompt_completed notification carries the prompt result beside its update, not inside it. The license
@@ -583,8 +604,25 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
                     yield break;
                 }
 
+                if (questionEchoFilter.IsActive &&
+                    string.Equals(message.Type, "assistant", StringComparison.OrdinalIgnoreCase) &&
+                    AntigravityAcpMessageMapper.TryExtractMessageText(message.Content, out var echoCandidateText))
+                {
+                    foreach (var passedMessage in questionEchoFilter.Offer(message, echoCandidateText))
+                    {
+                        yield return passedMessage;
+                    }
+
+                    continue;
+                }
+
                 yield return message;
             }
+        }
+
+        foreach (var heldMessage in questionEchoFilter.Flush())
+        {
+            yield return heldMessage;
         }
 
         run.Close();

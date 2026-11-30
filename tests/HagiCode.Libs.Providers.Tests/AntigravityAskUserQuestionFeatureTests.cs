@@ -137,6 +137,78 @@ public sealed class AntigravityAskUserQuestionFeatureTests
     }
 
     [Test]
+    public async Task Recorded_ask_question_turn_does_not_repeat_the_question_as_agent_text()
+    {
+        // agy writes the question and its numbered options as text right after the tool call. The form shows them already.
+        var agent = new AntigravityScriptedAgent().Enqueue(
+            AntigravityTurnScript.FromFixture("recorded-ask-question-turn.jsonl"));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "ask me"));
+
+        messages.Any(message => message.Type == AntigravityUserInputRequest.MessageType).ShouldBeTrue();
+        AntigravityTestHelpers.TextOf(messages).ShouldBe(string.Empty);
+        messages[^1].Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task Recorded_ask_question_turn_surfaces_the_question_once_although_agy_reports_it_twice()
+    {
+        // The recording has the ask_question call as a tool_call and again as a tool_call_update (status pending). Two question
+        // messages with one id made the host build a card of two entries, and its answer was rejected as invalid.
+        var agent = new AntigravityScriptedAgent().Enqueue(
+            AntigravityTurnScript.FromFixture("recorded-ask-question-turn.jsonl"));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "ask me"));
+
+        messages.Count(message => message.Type == AntigravityUserInputRequest.MessageType).ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Question_copy_split_across_chunks_is_dropped()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AskQuestionFrame("call-5", "Which colour?", "Blue", "Green"),
+            AntigravityScriptedFrames.Chunk("\nWhich colour"),
+            AntigravityScriptedFrames.Chunk("?\n- [1] Blue\n"),
+            AntigravityScriptedFrames.Chunk("- [2] Green\n")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "ask me"));
+
+        AntigravityTestHelpers.TextOf(messages).ShouldBe(string.Empty);
+    }
+
+    [Test]
+    public async Task Text_after_a_question_that_differs_from_the_question_is_kept()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AskQuestionFrame("call-6", "Which colour?", "Blue", "Green"),
+            AntigravityScriptedFrames.Chunk("Which "),
+            AntigravityScriptedFrames.Chunk("shade do you want?")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "ask me"));
+
+        AntigravityTestHelpers.TextOf(messages).ShouldBe("Which shade do you want?");
+    }
+
+    [Test]
+    public async Task Incomplete_question_copy_is_released_when_the_turn_ends()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AskQuestionFrame("call-7", "Which colour?", "Blue", "Green"),
+            AntigravityScriptedFrames.Chunk("Which colour?\n- [1] Blue\n")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "ask me"));
+
+        AntigravityTestHelpers.TextOf(messages).ShouldContain("[1] Blue");
+        messages[^1].Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
     public async Task Question_the_handler_declines_ends_the_run_with_the_asking_turn()
     {
         var agent = new AntigravityScriptedAgent().Enqueue(
