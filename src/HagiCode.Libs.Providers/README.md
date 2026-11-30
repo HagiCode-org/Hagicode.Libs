@@ -498,67 +498,69 @@ await foreach (var message in copilot.ExecuteAsync(options, "Ask me which color,
 
 **Opt-in real-CLI tests:** `ExecuteAsync_real_cli_asks_and_answers_one_question_when_opted_in` and `ExecuteAsync_real_cli_declines_one_question_and_completes_when_opted_in` in `tests/HagiCode.Libs.Providers.Tests/CopilotUserInputTests.cs` run only with `HAGICODE_REAL_CLI_TESTS=1` and `HAGICODE_REAL_CLI_COPILOT_USER_INPUT_TESTS=1` and a logged-in or token-authenticated Copilot CLI. They have not been run.
 
-## OpenCode question forms (2.0.32 wire)
 
-The OpenCode `question` tool runs on OpenCode's form service. A live probe against a scratch `opencode serve` (private `HOME`/`XDG_*`, own port) recorded the wire in `tests/HagiCode.Libs.Providers.Tests/Fixtures/OpenCode/v2.0.32/` (`events-question-*.jsonl`, `form-*.json`, `tool-result-*.json`, scrubbed).
+## OpenCode over ACP
 
-- **Gate G1 (confirmed):** a real model called `question`. `form.created` carried the tool's questions as fields `q0` (`string`, single choice) and `q1` (`multiselect`), both `custom: true`. The turn ended with `session.execution.succeeded` after a reply and after a cancel with a message. The model saw `User has answered your questions: ...` after a reply and the tool error `The user declined to answer this question` after a cancel.
-- **Gate G2 (confirmed live in an isolated `opencode serve`):** cancelling the pending question form with a message, then calling `POST /api/session/{id}/interrupt`, returned `{"interrupted":true}`. The event sequence ended with `form.cancelled`, `session.tool.failed` (carrying the cancel message), then `session.execution.interrupted` (`reason: "user"`). The scrubbed capture is `tests/HagiCode.Libs.Providers.Tests/Fixtures/OpenCode/v2.0.32/events-question-cancel-interrupt-probe.jsonl`. A turn loop must treat `session.execution.interrupted` as terminal.
-- **Gate G3 (confirmed):** a list in a `string` field returns `400 FormInvalidAnswerError` ("Expected string for form field: q0"); a string in a `multiselect` field returns `400` ("Expected string array for form field: q1"). A 400 leaves the form pending. Free text is accepted as a string (`string` field) and as an extra list item (`multiselect`). A second reply returns `409 FormAlreadySettledError`.
-- **Gate G4 (live probe attempted; not confirmed):** a scratch MCP server connected to OpenCode 2.0.32 and received `tools/call`, then sent a valid `elicitation/create` request. In headless `serve`, OpenCode did not emit `form.created` or expose a form through `GET /api/session/{id}/form`; the MCP tool call remained pending until the session was interrupted. The fixture test `OpenCodeHttpClientTests.Mcp_form_is_left_untouched_while_a_question_is_answered` confirms that the client ignores and leaves `metadata.kind: "mcp"` forms untouched when such a form is present, but the live G4 wire path could not be verified with this server mode.
+`OpenCodeProvider` runs `opencode acp`, the Agent Client Protocol over stdio, and does not start or attach to an HTTP server. Each execution starts one process, which closes when the turn ends. Nothing is shared or left running.
+
+Per execution the provider:
+
+1. sends `initialize`, advertising `clientCapabilities.elicitation.form` (so the agent can ask questions) and no file-system capability;
+2. resumes `OpenCodeOptions.SessionId` with `session/resume`, or creates a session with `session/new` when none is given. When OpenCode no longer knows the id, the provider creates a new session, and the lifecycle message reports `resumeMode` `restarted` with the requested id;
+3. selects the model, effort (`thought_level`) and mode by their config option categories with `session/set_config_option`. A value the agent rejects, such as `model not found`, fails the run at the `configuration` stage before any prompt is sent;
+4. sends `session/prompt` and maps the `session/update` notifications to messages.
+
+Failures carry the stage in `OpenCodeExecutionException.Stage`: `handshake`, `session`, `configuration` or `prompt`.
+
+- **Permission.** `session/request_permission` goes to `OpenCodeOptions.PermissionHandler`. The default answer prefers a one-time allow; a permanent allow is chosen only when the agent offers no one-time option.
+- **Steering.** `OpenCodeOptions.Steering` sends `_session/steering` during a running turn. `injected` reports the steer as consumed; `noRunningTurn` reports it as not steerable.
+- **Cancellation.** Cancelling the caller's token sends `session/cancel`. The turn ends with stop reason `cancelled` after at most 10 seconds of waiting for OpenCode to answer.
+- **Images.** `OpenCodeOptions.Images` are sent as ACP image blocks only when the agent advertises `promptCapabilities.image`. When the agent rejects an image prompt, the prompt is sent once more as text only, which can repeat output if the agent failed partway through the turn.
+- **Probe.** `ProbeAsync` runs the handshake and session creation with no prompt, then waits a short bounded time for the model options. Failures are returned with `FailureStage`. `PingAsync` uses the probe.
+
+The wire behaviour is exercised by `HagiCode.Libs.OpenCode.StdioFixture`, a scripted stand-in for `opencode acp` under `tools/`. The fixture replays the shapes in the replace-opencode-server-integration-with-acp-cli design, not recordings from a real CLI; a live check against `opencode acp` is still pending.
+
 
 ## OpenCode interactive questions
 
-The OpenCode `question` tool is answered through the form interface of OpenCode 2.0.32. A run that supplies a handler gets each question as a `question` message; a run without one declines the question at once.
+OpenCode's `question` tool reaches the provider as an ACP `elicitation/create` form with one field per question, named `q0`, `q1` and so on. A single-choice question is a `string` with its options in `oneOf`; a multi-select question is an `array` with its options in `items.anyOf`. Each option's `const` is the value OpenCode expects back. A run that supplies a handler gets each question as a `question` message; a run without one declines the question at once.
 
-**Handler.** Set `OpenCodeOptions.UserInputHandler` to a `Func<OpenCodeUserInputRequest, CancellationToken, Task<OpenCodeUserInputResponse?>>`. The request carries `RequestId` (the form id, `frm_...`), `SessionId`, `ToolCallId` and `Questions`; each `OpenCodeUserQuestion` has `Question` (the text, also the answer key), `Header`, `MultiSelect` and `Options` (`OpenCodeUserQuestionOption` with `Label` and `Description`). Answer with an `OpenCodeUserInputResponse` whose `Answers` map each question text to the chosen labels or free text. Return `null` to decline.
+**Handler.** Set `OpenCodeOptions.UserInputHandler` to a `Func<OpenCodeUserInputRequest, CancellationToken, Task<OpenCodeUserInputResponse?>>`. The request carries `RequestId` (the JSON-RPC id of the form request), `SessionId`, `ToolCallId` and `Questions`. Each `OpenCodeUserQuestion` has `Question` (the text, which is also the answer key), `Header`, `MultiSelect` and `Options` (`OpenCodeUserQuestionOption` with `Label` and `Description`). The `Label` of an option is its `const` value. Answer with an `OpenCodeUserInputResponse` whose `Answers` map each question text to the chosen labels or to free text. Return `null` to decline.
 
-**Stream.** `OpenCodeProvider.ExecuteAsync` yields one `question` message (`OpenCodeUserInputRequest.MessageType`) per question, in the order the agent asked, before the assistant and terminal messages. The lifecycle message comes first. Without a handler the message sequence is the one documented above.
+**Stream.** `OpenCodeProvider.ExecuteAsync` yields one `question` message (`OpenCodeUserInputRequest.MessageType`) per question, in the order the agent asked, before the assistant and terminal messages. The lifecycle message comes first. Without a handler, no question message is yielded.
 
-**Client.** `OpenCodeHttpClient.PromptAsync(sessionId, request, interaction, cancellationToken)` takes an `OpenCodeTurnInteraction(Handler, QuestionTimeout, OnQuestionAsked)`. The raw form routes are `ListFormsAsync`, `ReplyFormAsync` and `CancelFormAsync` (both return an `OpenCodeFormOutcome`, where `AlreadySettled` means the form was closed earlier) and `InterruptSessionAsync`.
+**Answer encoding.** A chosen label is sent as its field's value: a single-choice question takes one string, a multi-select question takes a list. Free text that matches no label is sent in the `q<N>_custom` field as a string, with several values joined by `, `. A question with no answer is left out of the reply, so the agent sees it as unanswered.
 
-**Answer encoding.** A single-choice question takes one string (several values are joined with `, `); a multi-select question takes a list of strings. A question with no answer is left out of the reply, so the agent sees it as unanswered. A reply that OpenCode refuses with `400 FormInvalidAnswerError` leaves the form pending, and the client then declines that question so the run goes on.
+**Declines.** A declined form, from a handler that returns `null`, throws, or times out, or from a run without a handler, is answered with the ACP `decline` action. The question tool then fails, and the turn ends with stop reason `cancelled`.
 
-**Declines.** The agent receives the following message for each declined form (`OpenCodeUserInput`):
+**Timeouts.** `OpenCodeOptions.QuestionTimeout` defaults to `OpenCodeOptions.DefaultQuestionTimeout` (30 minutes). `Timeout.InfiniteTimeSpan` waits without a limit. Any other value that is not positive is rejected with an `ArgumentOutOfRangeException` before a process starts.
 
-| Case | Constant | Message sent to the agent |
-| --- | --- | --- |
-| Handler returns `null`, throws, or the answer is refused | `DeclinedMessage` | "The user declined to answer this question." |
-| No answer before `QuestionTimeout` | `TimeoutMessage` | "No answer arrived before the question timed out, so the question was closed." |
-| Run has no handler | `NoHandlerMessage` | "The user cannot be asked questions in this run, so the question was closed without an answer." |
-| Run ends while the question is pending | `TurnEndedMessage` | "The run ended before the user answered this question." |
+**Stop.** When the caller cancels, a pending question is declined and `session/cancel` is sent.
 
-The turn then continues to `session.execution.succeeded`, so a declined question is not a provider failure.
+**Tests.** `OpenCodeStdioScenarioTests` covers a single choice, a multi-select, a decline and a run without a handler against the stdio fixture.
 
-**Timeouts.** `OpenCodeOptions.QuestionTimeout` defaults to `OpenCodeOptions.DefaultQuestionTimeout` (30 minutes). `Timeout.InfiniteTimeSpan` waits without a limit. Any other value that is not positive is rejected with an `ArgumentOutOfRangeException` before a runtime is started. While a question is pending the request timeout is paused; the last answer re-arms it with the time that was left, so a stalled agent still times out.
-
-**Stop.** When the caller cancels an interactive turn, the pending forms are cancelled with `TurnEndedMessage` and the session is interrupted (`POST /api/session/{id}/interrupt`), both on a short token of their own. `session.execution.interrupted` is terminal: a turn that OpenCode interrupts returns an error part with reason `user` instead of waiting for the request timeout.
-
-**Not handled.** Forms whose kind is not `question` (for example MCP elicitation, `OpenCodeFormKinds.Mcp`) are left untouched. Forms of other sessions are ignored. OpenCode permission prompts are not part of this interface.
-
-**Real-CLI test.** `OpenCodeRealCliUserQuestionTests` asks, answers and declines one question against a real `opencode` and model. It runs only when `HAGICODE_LIBS_REAL_CLI_OPENCODE_USER_QUESTION=1` is set; `HAGICODE_LIBS_REAL_CLI_OPENCODE_USER_QUESTION_MODEL` (`<provider>/<model>`) and `HAGICODE_LIBS_REAL_CLI_OPENCODE_USER_QUESTION_EXECUTABLE` are optional. The runs create sessions in the OpenCode data directory of the current user.
 
 ## OpenCode agent work
 
-An OpenCode run reports the subagents the agent starts as agent work. Each child session whose `parentID` chain leads to the prompted session is one `subagent` item with the id `opencode:<childSessionId>`. The title is the task description OpenCode gives the child (its session `title`), the summary is the child's last text (or the failure message of a failed child), and `usage` carries the finished tool calls and the duration. Child text never enters the assistant text of the run. Sessions of other clients on a shared server are ignored, even when their events arrive on the same stream.
+An OpenCode run reports the subagents the agent starts as agent work. A subagent is announced by a tool call titled `subagent` (or with `rawInput.subagent_type`) whose `rawOutput.metadata.sessionID` names the child session. Each child is one `subagent` item with the id `opencode:<childSessionId>`.
 
-**Background commands.** A background tool call is listed only when OpenCode reports a timeout for it. OpenCode 2.0.32 reports none for a background call, so no `monitor` item is produced; a foreground call with a `timeout` is awaited by the agent and is not listed either.
-
-**Hold-open rule.** OpenCode can report success for the prompted session while a background subagent still runs, and a subagent's completion then starts a follow-up turn of the prompted session. When the prompted session reports success while a tracked child is still active, the turn stays open: its items carry `blocksCompletion` `true`, the follow-up turn and its text join the same prompt result, and the turn returns once no child is active and the prompted session has been idle for the settle interval. The request timeout does not count the wait.
+- **Child updates.** The updates of a child session are tagged with `_meta["opencode/child-session"]`, on the update or on the notification params. They are observed for the agent work and never enter the assistant text of the run.
+- **Completion.** After the prompt completes, an untagged `agent_message_chunk` of the prompted session is the late result of the active children. It completes them, and its text becomes their summary. Before the prompt completes, untagged text does not complete a child.
+- **Hold-open rule.** When the prompt completes while a child is still active, the turn stays open. It returns once no child is active and the prompted session has been idle for the settle interval, or when the wait timeout passes.
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `AgentWorkWaitTimeout` | 10 minutes | Bounds the hold. When it passes, the items still running are reported `stopped`. `Timeout.InfiniteTimeSpan` waits without a limit. Zero or negative values are rejected before a request is sent. |
+| `AgentWorkWaitTimeout` | 10 minutes | Bounds the hold. When it passes, the items still running are reported `stopped`. `Timeout.InfiniteTimeSpan` waits without a limit. Zero or negative values are rejected before a process starts. |
 | `AgentWorkSettleInterval` | 2 seconds | How long the prompted session must stay idle, with no child active, before the held turn returns. Zero returns at once; negative or infinite values are rejected. |
-| `EmitAgentWorkSnapshots` | `true` | Set to `false` to skip child tracking. The run then returns at the prompted session's own result, as before this capability, and emits no snapshot. |
+| `EmitAgentWorkSnapshots` | `true` | Set to `false` to skip child tracking. The run then returns at the prompted session's own result and emits no snapshot. |
 
-A parent failure or interruption while children run ends the turn at once and reports the still-active items `stopped`.
+A parent failure or cancellation while children run ends the turn at once and reports the still-active items `stopped`.
 
-**Message type.** When snapshots are on, the provider yields an `agent_work_snapshot` message (`AgentWorkSnapshot.MessageType`, read back with `AgentWorkSnapshot.TryFromCliMessage`) in stream order, next to the agent's output and before the terminal message. A snapshot is yielded only when the list changes, and a run without child sessions yields none. The message carries no raw provider JSON. Consumers that persist or parse the whole stream must skip or handle it.
+**Message type.** When snapshots are on, the provider yields an `agent_work_snapshot` message (`AgentWorkSnapshot.MessageType`) in stream order, before the terminal message. A snapshot is yielded only when the list changes, and a run without child sessions yields none. Consumers that persist or parse the whole stream must skip or handle it.
 
-**Known gap.** A background shell that finishes after the prompted session reported success can also start a follow-up turn. The hold tracks subagents only, so that follow-up is not awaited; it is a separate decision, because untimed background commands are deliberately not listed.
+**Known gap.** A background shell that finishes after the prompted session reported success can also start a follow-up turn. The hold tracks subagents only, so that follow-up is not awaited.
 
-**Probe.** The wire facts above were recorded from OpenCode 2.0.32 (`Fixtures/OpenCode/v2.0.32/events-subagent-background.jsonl`). The completion notice is an inbox item of type `synthetic` (`metadata.source` `subagent`, `childID`, `state` `completed` or `cancelled`), not a `session.synthetic` event.
+**Verification.** These rules come from the design and are covered by the stdio fixture and the tracker tests. A live check against `opencode acp` is still pending.
 
 ## Codex agent work
 
@@ -605,22 +607,18 @@ Practical boundaries:
 - Non-Hermes providers now execute as one-shot transports or processes. `SessionId` remains a provider-native continuity hint only where that backend supports it.
 - Idle eviction is lazy and deterministic; if a lease faults, the coordinator disposes that entry immediately rather than returning it to the warm set.
 
+
 ## Run-scoped environment (OpenCode)
 
-`OpenCodeOptions.RunEnvironmentVariables` carries environment values for one run only, such as a HagiCode session ID and project facts. They are merged into the launched `opencode serve` environment in this order, lowest first:
+`OpenCodeOptions.RunEnvironmentVariables` carries environment values for one run only, such as a HagiCode session ID and project facts. They are merged into the `opencode acp` environment in this order, lowest first:
 
 1. `RunEnvironmentVariables` (injected by the caller for this run; a null or blank value is dropped);
-2. the resolved runtime environment (the process environment and the server variables);
+2. the resolved runtime environment;
 3. `EnvironmentVariables` (the user's configuration).
 
-A user-set value therefore always wins over an injected one. The merge helper is `HagiCode.Libs.Core.Environment.RunEnvironment.Merge`.
+A user-set value therefore wins over an injected one, and a resolved runtime value wins over an injected one too. The merge helper is `HagiCode.Libs.Core.Environment.RunEnvironment.Merge`. The precedence is covered by `Environment_precedence_is_run_values_then_runtime_then_configured_values`.
 
-Server keying follows from the values:
-
-- A run with a `HAGI_SESSION_ID` gets a server dedicated to that session. Two runs of one session share it, and two sessions get two servers. Only the session ID is part of the server key; the other run values do not change which server a session uses.
-- A sessionless run with no run values shares the original server, as before. A sessionless run that carries run values keys all of them, because nothing else says which project they belong to.
-- A server dedicated to a session is stopped after `SessionIdleTimeout` (default 10 minutes) with no run in flight. A busy server is never stopped. A stopped server is started again on the session's next run.
-- An attached runtime (`BaseUrl`) receives no environment from us, so run values do not reach it.
+Skill paths (`OpenCodeOptions.SkillPaths`) are written into the `skills.paths` entry of `OPENCODE_CONFIG_CONTENT`, merged with any configuration the caller already set.
 
 ```csharp
 var options = new OpenCodeOptions
@@ -634,10 +632,8 @@ var options = new OpenCodeOptions
     },
     EnvironmentVariables = new Dictionary<string, string?> { ["HAGI_PROJECT_NAME"] = "Configured" },
 };
-// The launched server sees HAGI_SESSION_ID=session-a and HAGI_PROJECT_NAME=Configured.
+// The launched process sees HAGI_SESSION_ID=session-a and HAGI_PROJECT_NAME=Configured.
 ```
-
-The precedence and the blank-value rule are covered by `CreateStartInfo_InjectedRunValue_IsLowerThanResolvedAndConfiguredValues` and `RunEnvironmentTests`.
 
 ## Antigravity CLI probe (2026-11-25)
 

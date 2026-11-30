@@ -93,6 +93,16 @@ On Windows, `ClaudeCode`, `Copilot`, and `Codex` resolve only to a native `.exe`
 
 The ranker reads only the declared group. It never infers a group from the model identifier.
 
+## ACP client extensions
+
+`AcpSessionClient` speaks the Agent Client Protocol over an `IAcpTransport`. Beyond the common handshake and prompt, it offers the following for agents that need them:
+
+- **Config options.** `SetConfigOptionAsync(sessionId, configId, value)` sends `session/set_config_option` and returns the agent's full option list. An invalid value comes back as an `InvalidOperationException` that carries the JSON-RPC code, such as `-32602`, and the agent's reason.
+- **Extension requests.** `InvokeExtensionRequestAsync(method, parameters)` sends a provider-specific method exactly as given. The method must start with `_`, for example `_session/steering`; other names are rejected before anything is sent.
+- **Elicitation forms.** `elicitation/create` server requests go to the `elicitationRequestHandler` constructor argument. The handler answers with `AcpElicitationDecision.Accept(content)` or `AcpElicitationDecision.Declined`. With no handler, or when the handler returns `null` or throws, the request is declined at once, so the agent never waits on it.
+- **Handshake capabilities.** The constructor arguments `advertiseFileSystem` (default `true`) and `offerElicitationForm` (default `false`) control `clientCapabilities`. The elicitation form is advertised only when asked for, so other providers keep their handshake.
+- **Permissions.** With `preferOneTimePermission` set to `true`, the default answer picks a one-time allow (`allow_once`) before a permanent one. With `false`, the order is `allow_always` first.
+
 ## Adoption boundaries
 
 - Use `CliExecutionFacade` when you want typed requests, policy evaluation, normalized diagnostics, and structured success/failure/timeout handling.

@@ -100,7 +100,7 @@ var opencode = provider.GetRequiredService<ICliProvider<OpenCodeOptions>>();
 var qoderCli = provider.GetRequiredService<ICliProvider<QoderCliOptions>>();
 ```
 
-OpenCode uses an HTTP runtime/session model instead of ACP. Consumers can attach to an existing runtime or launch a local `opencode serve`:
+OpenCode runs over ACP. Each execution starts one `opencode acp` process and closes it when the turn ends; nothing is attached or left running:
 
 ```csharp
 await foreach (var message in opencode.ExecuteAsync(
@@ -144,24 +144,26 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 
 `CliInstallRegistry` now tracks OpenCode as a publicly installable CLI descriptor:
 
-- npm package: `@opencode/cli@2.2.7` (OpenCode 2.x; see "OpenCode 2.0 runtime compatibility")
+- npm package: `@opencode/cli@2.2.7` (OpenCode 2.x; see "OpenCode ACP runtime")
 - executable candidates: `opencode`
 - public installability: `true`
 
 The descriptor follows the OpenCode 2 install guidance (`npm install -g @opencode/cli`). The 1.x line stayed on the `opencode-ai` package name and is not supported.
 
-## OpenCode 2.0 runtime compatibility
+## OpenCode ACP runtime
 
-`HagiCode.Libs.Providers` supports **OpenCode 2.0** (fixtures were recorded against `v2.0.32`; the registry pins `2.2.7`, which the fixtures have not yet been re-recorded for). OpenCode 1.x is no longer supported: its routes answer with the Web UI HTML shell and HTTP 200, which the provider reports as an unsupported API version instead of a JSON error.
+`HagiCode.Libs.Providers` runs OpenCode through `opencode acp`, the Agent Client Protocol over stdio. The HTTP server mode, attach mode, server passwords and the HTTP client were removed.
 
-- **Owned runtime.** The provider launches `opencode serve`. OpenCode 2.0 prints `server listening on <url>` and `server password <value>` at startup; the provider accepts both lines, captures the password, and sends it as HTTP Basic credentials (username `opencode`) on every `/api/*` request. No setting is needed.
-- **Attach mode.** When `OpenCodeOptions.BaseUrl` points at an externally managed runtime that requires a password, set `OpenCodeOptions.ServerPassword`. Without it, the health probe reports `authentication failed` in the `health_probe` stage.
-- **Password handling.** The password is never returned in `CapturedOutput`, lifecycle `DiagnosticOutput`, exception messages, or the runtime key (only a SHA-256 digest of an attach password takes part in the key). `OpenCodeOptions` and `OpenCodeStandaloneServerOptions` do not print it in `ToString()`.
-- **Prompts.** OpenCode 2.0 accepts the prompt as a queued inbox item. The assistant reply is assembled from `GET /api/event`: a turn completes on `session.execution.succeeded`, fails on `session.execution.failed`, and its text comes from `session.text.ended`. The model is set on the session through `POST /api/session/{id}/model`, not on the prompt.
-- **Inline files.** `OpenCodeSessionPromptRequest.FromTextWithFiles(text, files)` adds a `files` array to the prompt body, each entry `{ "mime", "uri", "name" }` with `uri` a `data:<mime>;base64,…` URL (`OpenCodePromptFile`). A request without files omits `files`. OpenCode 2.0 rejects a bare string entry, a `url` key and a non-data URI with HTTP 400. `ToString()` prints lengths, counts and names only, never the data URL.
-- **Model input capabilities.** `OpenCodeHttpClient.ListModelsAsync()` calls `GET /api/model` and returns `OpenCodeModelInfo` entries (`ProviderId`, `Id`, `InputCapabilities` from `capabilities.input`). `AcceptsImage` is true when `image` is listed. A model without `capabilities` has no input capabilities. A failing listing throws only to its caller.
+- **Process per execution.** Each `ExecuteAsync` starts one `opencode acp` process, with the process working directory set to `WorkingDirectory`. The process is closed when the turn ends.
+- **Session and configuration.** `SessionId` is resumed with `session/resume`; an unknown id starts a new session, reported as `restarted`. Model, effort and mode are set with `session/set_config_option`. A rejected model fails the run before any prompt is sent.
+- **Probe.** `ProbeAsync` and `PingAsync` run the handshake and session creation without a prompt. Failures name the stage (`handshake`, `session`, `configuration`).
+- **Images.** Image blocks are sent only when the agent advertises image input.
+- **Steering and cancellation.** Steering uses the `_session/steering` extension; cancellation sends `session/cancel`.
+- **Questions and subagents.** Questions arrive as `elicitation/create` forms; subagents are tracked as agent work. The provider README has the details.
 
-> Note: the `CliInstallRegistry` descriptor pins `@opencode/cli@2.2.7` (see "OpenCode install metadata" above), the release line this runtime targets.
+Sign-in is handled by the CLI itself (`opencode auth login`); the provider reports an authentication failure and does not manage credentials.
+
+> Note: the `CliInstallRegistry` descriptor pins `@opencode/cli@2.2.7` (see "OpenCode install metadata" above). The ACP wire in this change was specified against OpenCode 2.4.2, so that pin should be checked when the real-CLI check runs.
 
 ## Claude Code thinking display
 
