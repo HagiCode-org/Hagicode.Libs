@@ -38,8 +38,92 @@ public sealed class AntigravityResumeFeatureTests
     }
 
     [Test]
-    public async Task Replayed_history_on_a_resumed_session_is_not_surfaced_as_new_output()
+    public async Task History_replayed_during_session_load_is_not_surfaced_as_new_output()
     {
+        // The replay frames are what real agy 1.5.20 sends: no _meta, the whole earlier text in one chunk, before the load answer.
+        var agent = new AntigravityScriptedAgent()
+            .WithLoadReplayFromFixture("recorded-load-replay.jsonl")
+            .Enqueue(AntigravityTurnScript.EndTurn(AntigravityScriptedFrames.Chunk("BETA")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(
+            new AntigravityOptions { SessionId = AntigravityFixtures.SessionId },
+            "Reply with BETA"));
+
+        AntigravityTestHelpers.TextOf(messages).ShouldBe("BETA");
+        messages.Any(static message => message.Type == "tool.call").ShouldBeFalse();
+        messages[^1].Type.ShouldBe("terminal.completed");
+    }
+
+    [Test]
+    public async Task Long_replayed_history_with_tool_calls_never_reaches_the_new_turn()
+    {
+        var agent = new AntigravityScriptedAgent()
+            .WithLoadReplay(
+                AntigravityScriptedFrames.UserChunk("first question"),
+                AntigravityScriptedFrames.Chunk("first answer, a long earlier reply"),
+                AntigravityScriptedFrames.ToolCall("call-old", "run_command"),
+                AntigravityScriptedFrames.ToolCallUpdate("call-old", "run_command", "completed"),
+                AntigravityScriptedFrames.UserChunk("second question"),
+                AntigravityScriptedFrames.Chunk("second answer, another long earlier reply"))
+            .Enqueue(AntigravityTurnScript.EndTurn(
+                AntigravityScriptedFrames.Chunk("new "),
+                AntigravityScriptedFrames.Chunk("answer")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(
+            new AntigravityOptions { SessionId = AntigravityFixtures.SessionId },
+            "third question"));
+
+        AntigravityTestHelpers.TextOf(messages).ShouldBe("new answer");
+        messages.Any(static message => message.Type is "tool.call" or "tool.update").ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task Fresh_session_keeps_every_update_because_nothing_is_replayed()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AntigravityScriptedFrames.Chunk("one "),
+            AntigravityScriptedFrames.Chunk("two")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "hello"));
+
+        messages[0].Type.ShouldBe("session.started");
+        AntigravityTestHelpers.TextOf(messages).ShouldBe("one two");
+    }
+
+    [Test]
+    public async Task Resumed_turn_streams_text_while_the_turn_is_still_running()
+    {
+        // A resumed turn used to be buffered until the answer, so nothing showed for the whole turn.
+        var delay = TimeSpan.FromSeconds(3);
+        var agent = new AntigravityScriptedAgent()
+            .WithLoadReplayFromFixture("recorded-load-replay.jsonl")
+            .Enqueue(AntigravityTurnScript.EndTurn(AntigravityScriptedFrames.Chunk("live text")) with { ResponseDelay = delay });
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan? firstAssistantAt = null;
+        await foreach (var message in provider.ExecuteAsync(
+                           new AntigravityOptions { SessionId = AntigravityFixtures.SessionId },
+                           "go"))
+        {
+            if (message.Type == "assistant")
+            {
+                firstAssistantAt ??= clock.Elapsed;
+            }
+        }
+
+        firstAssistantAt.ShouldNotBeNull();
+        firstAssistantAt.Value.ShouldBeLessThan(delay / 2);
+        clock.Elapsed.ShouldBeGreaterThanOrEqualTo(delay - TimeSpan.FromMilliseconds(200));
+    }
+
+    [Test]
+    public async Task Replay_that_still_arrives_inside_the_prompt_with_the_older_meta_marker_stays_filtered()
+    {
+        // Guard for agents that tag replay with _meta (streamed=false, no ids) instead of sending it during session/load.
         var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.FromFixture("resume-replay-turn.jsonl"));
         var provider = new ScriptedAntigravityProvider(agent);
 
@@ -133,5 +217,35 @@ public sealed class AntigravityResumeFeatureTests
 
         second[0].Type.ShouldBe("session.resumed");
         AntigravityTestHelpers.TextOf(second).ToUpperInvariant().ShouldContain("ORCHID");
+    }
+
+    [Test]
+    [Category("RealCli")]
+    [Category("External")]
+    public async Task Real_resumed_turns_never_repeat_the_answers_of_earlier_turns()
+    {
+        // agy replays the stored conversation while session/load runs. Each resumed turn must still hold only its own answer.
+        AntigravityRealCli.RequireAgy();
+        var provider = AntigravityRealCli.CreateProvider();
+        var workingDirectory = Directory.GetCurrentDirectory();
+
+        var first = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(
+            new AntigravityOptions { WorkingDirectory = workingDirectory },
+            "Reply with exactly the single word ALPHA and nothing else."));
+        var storedId = first.First(message => message.Type == "session.started").Content.GetProperty("session_id").GetString();
+        storedId.ShouldNotBeNullOrWhiteSpace();
+        AntigravityTestHelpers.TextOf(first).Trim().ShouldBe("ALPHA");
+
+        var second = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(
+            new AntigravityOptions { SessionId = storedId, WorkingDirectory = workingDirectory },
+            "Reply with exactly the single word BETA and nothing else."));
+        second[0].Type.ShouldBe("session.resumed");
+        AntigravityTestHelpers.TextOf(second).Trim().ShouldBe("BETA");
+
+        var third = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(
+            new AntigravityOptions { SessionId = storedId, WorkingDirectory = workingDirectory },
+            "Reply with exactly the single word GAMMA and nothing else."));
+        AntigravityTestHelpers.TextOf(third).Trim().ShouldBe("GAMMA");
+        third[^1].Type.ShouldBe("terminal.completed");
     }
 }

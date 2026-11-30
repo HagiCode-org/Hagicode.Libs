@@ -212,7 +212,8 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
     /// <returns>The ACP session client.</returns>
     protected virtual IAcpSessionClient CreateSessionClient(ProcessStartContext startContext)
     {
-        return new AcpSessionClient(CreateAcpTransport(startContext));
+        // agy replays the stored conversation while session/load runs. That history is not new output, so the client drops it.
+        return new AcpSessionClient(CreateAcpTransport(startContext), suppressSessionLoadReplay: true);
     }
 
     /// <summary>
@@ -450,13 +451,11 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
         AntigravityOptions options,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var sawTerminalMessage = false;
         var sawAssistantText = false;
+        var executorFailureSeen = false;
         var streamedAssistantText = new StringBuilder();
-        var bufferedAssistantMessages = isResumedSession ? new List<CliMessage>() : null;
         var pendingQuestions = new Queue<AntigravityUserInputRequest>();
         var seenQuestionToolCallIds = new HashSet<string>(StringComparer.Ordinal);
-        CliMessage? terminalMessage = null;
         using var receiveUpdatesCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _ = CancelReceiveLoopWhenRunCompletesAsync(run, receiveUpdatesCancellation);
         await using var updateEnumerator = sessionClient.ReceiveNotificationsAsync(receiveUpdatesCancellation.Token)
@@ -507,17 +506,28 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
                     sawAssistantText = true;
                     // The rejection phrase may arrive split across chunks, so match the text streamed so far.
                     streamedAssistantText.Append(chunkText);
-                    if (AntigravityAcpMessageMapper.ContainsLicenseRejection(streamedAssistantText.ToString()))
+                    var streamedSoFar = streamedAssistantText.ToString();
+                    if (AntigravityAcpMessageMapper.ContainsLicenseRejection(streamedSoFar))
                     {
-                        yield return AntigravityAcpMessageMapper.CreateLicenseRejectedMessage(sessionId, streamedAssistantText.ToString());
+                        yield return AntigravityAcpMessageMapper.CreateLicenseRejectedMessage(sessionId, streamedSoFar);
                         yield break;
                     }
 
-                    if (isResumedSession)
+                    // An executor error is the whole reply, and its cause can arrive after the prefix. Hold the text back and
+                    // fail when the turn ends, so the failure carries the full CLI text and no part of it is shown as an answer.
+                    if (AntigravityAcpMessageMapper.StartsWithExecutorFailure(streamedSoFar))
                     {
-                        bufferedAssistantMessages!.Add(message);
+                        executorFailureSeen = true;
                         continue;
                     }
+                }
+
+                if (executorFailureSeen && IsTerminalMessage(message.Type))
+                {
+                    var executorText = streamedAssistantText.ToString();
+                    AntigravityAcpMessageMapper.TryGetCliErrorMessage(executorText, out var executorMessage);
+                    yield return AntigravityAcpMessageMapper.CreateCliErrorMessage(sessionId, executorMessage, executorText);
+                    yield break;
                 }
 
                 // A question is passed on in stream order. It is answered only after the turn that asked has ended.
@@ -537,9 +547,9 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
                 // reply can arrive only there, so it is checked before the completion is passed on.
                 if (IsTerminalMessage(message.Type) &&
                     AntigravityAcpMessageMapper.TryExtractNotificationResultText(notification, out var resultText) &&
-                    AntigravityAcpMessageMapper.ContainsLicenseRejection(resultText))
+                    AntigravityAcpMessageMapper.TryGetCliErrorMessage(resultText, out var resultErrorMessage))
                 {
-                    yield return AntigravityAcpMessageMapper.CreateLicenseRejectedMessage(sessionId, resultText);
+                    yield return AntigravityAcpMessageMapper.CreateCliErrorMessage(sessionId, resultErrorMessage, resultText);
                     yield break;
                 }
 
@@ -569,23 +579,11 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
 
                     // The steer outcomes of this run are reported before its terminal message reaches the caller.
                     await run.SettledAsync().ConfigureAwait(false);
-                    sawTerminalMessage = true;
-                    if (isResumedSession)
-                    {
-                        terminalMessage = message;
-                        break;
-                    }
-
                     yield return message;
                     yield break;
                 }
 
                 yield return message;
-            }
-
-            if (isResumedSession && sawTerminalMessage)
-            {
-                break;
             }
         }
 
@@ -614,22 +612,12 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
             yield break;
         }
 
-        if (isResumedSession)
+        // The turn ended on the prompt result without a completion notification, so the held executor error is reported here.
+        if (executorFailureSeen)
         {
-            foreach (var resumedMessage in BuildResumedSessionMessages(
-                         sessionId,
-                         promptResult,
-                         bufferedAssistantMessages ?? [],
-                         terminalMessage))
-            {
-                yield return resumedMessage;
-            }
-
-            yield break;
-        }
-
-        if (sawTerminalMessage)
-        {
+            var heldText = streamedAssistantText.ToString();
+            AntigravityAcpMessageMapper.TryGetCliErrorMessage(heldText, out var heldMessage);
+            yield return AntigravityAcpMessageMapper.CreateCliErrorMessage(sessionId, heldMessage, heldText);
             yield break;
         }
 
@@ -744,47 +732,13 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
             AntigravityAcpMessageMapper.TryExtractPromptResultText(promptResult, out var fallbackText) &&
             !AntigravityAcpMessageMapper.IsFailurePromptResult(promptResult))
         {
-            if (AntigravityAcpMessageMapper.ContainsLicenseRejection(fallbackText))
+            if (AntigravityAcpMessageMapper.TryGetCliErrorMessage(fallbackText, out var fallbackErrorMessage))
             {
-                yield return AntigravityAcpMessageMapper.CreateLicenseRejectedMessage(sessionId, fallbackText);
+                yield return AntigravityAcpMessageMapper.CreateCliErrorMessage(sessionId, fallbackErrorMessage, fallbackText);
                 yield break;
             }
 
             yield return AntigravityAcpMessageMapper.CreateAssistantMessage(sessionId, fallbackText, promptResult);
-        }
-
-        yield return AntigravityAcpMessageMapper.CreateTerminalMessage(sessionId, promptResult);
-    }
-
-    private static IEnumerable<CliMessage> BuildResumedSessionMessages(
-        string sessionId,
-        JsonElement promptResult,
-        IReadOnlyList<CliMessage> bufferedAssistantMessages,
-        CliMessage? terminalMessage)
-    {
-        if (!AntigravityAcpMessageMapper.IsFailurePromptResult(promptResult) &&
-            AntigravityAcpMessageMapper.TryExtractPromptResultText(promptResult, out var promptText))
-        {
-            if (AntigravityAcpMessageMapper.ContainsLicenseRejection(promptText))
-            {
-                yield return AntigravityAcpMessageMapper.CreateLicenseRejectedMessage(sessionId, promptText);
-                yield break;
-            }
-
-            yield return AntigravityAcpMessageMapper.CreateAssistantMessage(sessionId, promptText, promptResult);
-        }
-        else
-        {
-            foreach (var assistantMessage in bufferedAssistantMessages)
-            {
-                yield return assistantMessage;
-            }
-        }
-
-        if (terminalMessage is not null)
-        {
-            yield return terminalMessage;
-            yield break;
         }
 
         yield return AntigravityAcpMessageMapper.CreateTerminalMessage(sessionId, promptResult);

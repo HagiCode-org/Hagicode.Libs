@@ -16,13 +16,48 @@ internal static class AntigravityAcpMessageMapper
     internal const string LicenseRejectionMessage =
         "Antigravity CLI reports this account has no valid license (#3501). Check the account's Antigravity entitlement and sign in again.";
 
+    /// <summary>
+    /// The prefix of the error the CLI streams as assistant text when it cannot build the model executor, for example
+    /// "FAILED TO CONSTRUCT EXECUTOR: UNKNOWN MODEL KEY MODEL_PLACEHOLDER_M525: MODEL NOT FOUND". The CLI ends such a turn
+    /// with end_turn, so it would look like a successful reply. The match is anchored at the start of the reply on purpose:
+    /// a normal answer that merely mentions the phrase is not a failure.
+    /// </summary>
+    internal const string ExecutorFailurePrefix = "FAILED TO CONSTRUCT EXECUTOR";
+
     public static bool ContainsLicenseRejection(string? text)
     {
         return !string.IsNullOrEmpty(text) &&
                text.Contains(LicenseRejectionPhrase, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static CliMessage CreateLicenseRejectedMessage(string sessionId, string? cliText)
+    public static bool StartsWithExecutorFailure(string? text)
+    {
+        return !string.IsNullOrWhiteSpace(text) &&
+               text.AsSpan().TrimStart().StartsWith(ExecutorFailurePrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Decides whether CLI assistant text is really a CLI error, and returns the failure message to report instead of it.
+    /// </summary>
+    public static bool TryGetCliErrorMessage(string? text, out string message)
+    {
+        message = string.Empty;
+        if (ContainsLicenseRejection(text))
+        {
+            message = LicenseRejectionMessage;
+            return true;
+        }
+
+        if (StartsWithExecutorFailure(text))
+        {
+            message = $"Antigravity CLI could not start the model executor: {text!.Trim()}";
+            return true;
+        }
+
+        return false;
+    }
+
+    public static CliMessage CreateCliErrorMessage(string sessionId, string message, string? cliText)
     {
         return new CliMessage(
             "terminal.failed",
@@ -31,9 +66,14 @@ internal static class AntigravityAcpMessageMapper
                 ["type"] = "terminal.failed",
                 ["session_id"] = sessionId,
                 ["stop_reason"] = "error",
-                ["message"] = LicenseRejectionMessage,
+                ["message"] = message,
                 ["text"] = cliText
             }));
+    }
+
+    public static CliMessage CreateLicenseRejectedMessage(string sessionId, string? cliText)
+    {
+        return CreateCliErrorMessage(sessionId, LicenseRejectionMessage, cliText);
     }
 
     public static CliMessage CreateSessionLifecycleMessage(AcpSessionHandle sessionHandle)
@@ -156,7 +196,7 @@ internal static class AntigravityAcpMessageMapper
             "tool_call" => CreateToolCallMessages("tool.call", sessionId, updateElement.Value),
             "tool_call_update" => CreateToolCallMessages("tool.update", sessionId, updateElement.Value),
             "error" => [CreateErrorMessage(sessionId, updateElement.Value)],
-            "prompt_completed" or "completed" => [CreatePromptCompletedMessage(sessionId, updateElement.Value)],
+            "prompt_completed" or "completed" => [CreatePromptCompletedMessage(sessionId, updateElement.Value, parameters)],
             _ =>
             [
                 CreateUpdateMessage("session.update", sessionId, updateElement.Value)
@@ -371,8 +411,14 @@ internal static class AntigravityAcpMessageMapper
             }));
     }
 
-    private static CliMessage CreatePromptCompletedMessage(string sessionId, JsonElement updateElement)
+    private static CliMessage CreatePromptCompletedMessage(string sessionId, JsonElement updateElement, JsonElement notificationParameters)
     {
+        // The prompt result (stop reason and token usage) travels beside the update, not inside it.
+        var promptResult = notificationParameters.ValueKind == JsonValueKind.Object &&
+                           notificationParameters.TryGetProperty("result", out var resultElement) &&
+                           resultElement.ValueKind == JsonValueKind.Object
+            ? (JsonElement?)resultElement
+            : null;
         var stopReason = TryGetString(updateElement, "stopReason") ?? TryGetString(updateElement, "status");
         var messageType = IsFailureStopReason(stopReason) ? "terminal.failed" : "terminal.completed";
         return new CliMessage(
@@ -383,7 +429,8 @@ internal static class AntigravityAcpMessageMapper
                 ["session_id"] = sessionId,
                 ["stop_reason"] = stopReason,
                 ["text"] = ExtractText(updateElement),
-                ["update"] = updateElement
+                ["update"] = updateElement,
+                ["result"] = promptResult
             }));
     }
 

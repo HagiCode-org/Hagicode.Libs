@@ -116,6 +116,7 @@ internal sealed class AntigravityScriptedAgent : IAcpTransport
     private readonly Queue<AntigravityTurnScript> _turns = new();
     private readonly Queue<JsonNode> _openTurnIds = new();
     private readonly HashSet<string> _unknownSessionIds = new(StringComparer.Ordinal);
+    private readonly List<string> _loadReplayFrames = [];
 
     /// <summary>When true, a prompt that arrives while a turn is open steers that turn, as the Antigravity docs describe.</summary>
     public bool SteerOpenTurns { get; init; }
@@ -147,6 +148,27 @@ internal sealed class AntigravityScriptedAgent : IAcpTransport
         }
 
         return this;
+    }
+
+    /// <summary>
+    /// Makes <c>session/load</c> replay these frames before it answers, the way agy replays a stored conversation. Each argument is
+    /// one raw JSON-RPC frame.
+    /// </summary>
+    public AntigravityScriptedAgent WithLoadReplay(params string[] frames)
+    {
+        lock (_gate)
+        {
+            _loadReplayFrames.AddRange(frames);
+        }
+
+        return this;
+    }
+
+    /// <summary>Replays every frame of <c>Fixtures/Antigravity/&lt;fileName&gt;</c> (after its header) during <c>session/load</c>.</summary>
+    public AntigravityScriptedAgent WithLoadReplayFromFixture(string fileName)
+    {
+        var lines = File.ReadAllLines(AntigravityFixtures.PathOf(fileName)).Where(static line => !string.IsNullOrWhiteSpace(line)).ToArray();
+        return WithLoadReplay(lines.Skip(1).ToArray());
     }
 
     /// <summary>Every frame the client wrote, in write order.</summary>
@@ -248,6 +270,14 @@ internal sealed class AntigravityScriptedAgent : IAcpTransport
         {
             RespondError(id, -32002, $"Session not found: {sessionId}");
             return;
+        }
+
+        lock (_gate)
+        {
+            foreach (var replayFrame in _loadReplayFrames)
+            {
+                Write(replayFrame);
+            }
         }
 
         Respond(id, JsonNode.Parse("""{"models":{"currentModelId":"agy-default","availableModels":[]},"modes":{"currentModeId":"default","availableModes":[]}}"""));

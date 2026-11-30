@@ -141,6 +141,27 @@ public sealed class AntigravityChatFeatureTests
     }
 
     [Test]
+    public async Task Terminal_message_carries_the_prompt_result_with_its_token_usage()
+    {
+        // Real agy 1.5.20 reports usage in the session/prompt result.
+        var script = AntigravityTurnScript.EndTurn(AntigravityScriptedFrames.Chunk("ALPHA")) with
+        {
+            Result = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"stopReason":"end_turn","usage":{"inputTokens":11227,"outputTokens":47,"cachedReadTokens":0,"cachedWriteTokens":0,"thoughtTokens":42,"totalTokens":11274}}""")
+        };
+        var provider = new ScriptedAntigravityProvider(new AntigravityScriptedAgent().Enqueue(script));
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "hello"));
+
+        var terminal = messages[^1];
+        terminal.Type.ShouldBe("terminal.completed");
+        var usage = terminal.Content.GetProperty("result").GetProperty("usage");
+        usage.GetProperty("inputTokens").GetInt32().ShouldBe(11227);
+        usage.GetProperty("outputTokens").GetInt32().ShouldBe(47);
+        usage.GetProperty("thoughtTokens").GetInt32().ShouldBe(42);
+    }
+
+    [Test]
     public async Task License_phrase_match_is_case_insensitive()
     {
         var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
@@ -164,6 +185,68 @@ public sealed class AntigravityChatFeatureTests
 
         messages[^1].Type.ShouldBe("terminal.completed");
         AntigravityTestHelpers.TextOf(messages).ShouldBe("Please renew your license soon.");
+    }
+
+    // The CLI reports "cannot build the model executor" as assistant text and still ends the turn with end_turn.
+    // Seen with real agy 1.5.20 (2026-11-29). It must surface as a normal failure, not as a completed reply.
+
+    [Test]
+    public async Task Executor_error_sent_as_assistant_text_becomes_a_terminal_failure_that_keeps_the_cli_text()
+    {
+        const string cliText = "FAILED TO CONSTRUCT EXECUTOR: UNKNOWN MODEL KEY MODEL_PLACEHOLDER_M525: MODEL NOT FOUND";
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(AntigravityScriptedFrames.Chunk(cliText)));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "hello"));
+
+        messages.Select(message => message.Type).ShouldBe(["session.started", "terminal.failed"]);
+        AntigravityTestHelpers.StopReasonOf(messages[^1]).ShouldBe("error");
+        AntigravityTestHelpers.MessageOf(messages[^1]).ShouldContain("MODEL NOT FOUND");
+        AntigravityTestHelpers.MessageOf(messages[^1]).ShouldContain("MODEL_PLACEHOLDER_M525");
+        AntigravityTestHelpers.TextOf(messages).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Executor_error_split_across_chunks_still_becomes_a_terminal_failure()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AntigravityScriptedFrames.Chunk("FAILED TO CONSTRUCT EXECUTOR: UNKNOWN MODEL KEY "),
+            AntigravityScriptedFrames.Chunk("MODEL_PLACEHOLDER_M525: MODEL NOT FOUND")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "hello"));
+
+        messages[^1].Type.ShouldBe("terminal.failed");
+        AntigravityTestHelpers.MessageOf(messages[^1]).ShouldContain("MODEL NOT FOUND");
+    }
+
+    [Test]
+    public async Task Executor_error_that_arrives_only_in_the_prompt_result_becomes_a_terminal_failure()
+    {
+        var script = new AntigravityTurnScript
+        {
+            Result = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"stopReason":"end_turn","text":"FAILED TO CONSTRUCT EXECUTOR: UNKNOWN MODEL KEY X: MODEL NOT FOUND"}""")
+        };
+        var provider = new ScriptedAntigravityProvider(new AntigravityScriptedAgent().Enqueue(script));
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "hello"));
+
+        messages[^1].Type.ShouldBe("terminal.failed");
+        AntigravityTestHelpers.MessageOf(messages[^1]).ShouldContain("MODEL NOT FOUND");
+    }
+
+    [Test]
+    public async Task Answer_that_only_mentions_the_executor_error_phrase_still_completes()
+    {
+        var agent = new AntigravityScriptedAgent().Enqueue(AntigravityTurnScript.EndTurn(
+            AntigravityScriptedFrames.Chunk("The log line \"FAILED TO CONSTRUCT EXECUTOR\" means the model key is unknown.")));
+        var provider = new ScriptedAntigravityProvider(agent);
+
+        var messages = await AntigravityTestHelpers.CollectAsync(provider.ExecuteAsync(new AntigravityOptions(), "explain"));
+
+        messages[^1].Type.ShouldBe("terminal.completed");
+        AntigravityTestHelpers.TextOf(messages).ShouldContain("means the model key is unknown");
     }
 
     [Test]
@@ -273,6 +356,46 @@ internal static class AntigravityScriptedFrames
                     sessionUpdate = "agent_message_chunk",
                     content = new { type = "text", text }
                 }
+            }
+        });
+
+    public static string UserChunk(string text) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            method = "session/update",
+            @params = new
+            {
+                sessionId = AntigravityFixtures.SessionId,
+                update = new
+                {
+                    sessionUpdate = "user_message_chunk",
+                    content = new { type = "text", text }
+                }
+            }
+        });
+
+    public static string ToolCall(string toolCallId, string name) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            method = "session/update",
+            @params = new
+            {
+                sessionId = AntigravityFixtures.SessionId,
+                update = new { sessionUpdate = "tool_call", toolCallId, name, status = "in_progress", kind = "execute", title = name }
+            }
+        });
+
+    public static string ToolCallUpdate(string toolCallId, string name, string status) =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            method = "session/update",
+            @params = new
+            {
+                sessionId = AntigravityFixtures.SessionId,
+                update = new { sessionUpdate = "tool_call_update", toolCallId, name, status, kind = "execute", title = name }
             }
         });
 }

@@ -9,11 +9,25 @@ namespace HagiCode.Libs.Core.Acp;
 public sealed class AcpSessionClient : IAcpSessionClient
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
+    private const string SessionLoadBoundaryMethod = "hagicode/session-load-boundary";
+
+    // The update kinds an agent uses to replay a stored conversation while session/load runs.
+    private static readonly HashSet<string> ReplayedHistoryUpdateKinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "user_message_chunk",
+        "agent_message_chunk",
+        "agent_thought_chunk",
+        "tool_call",
+        "tool_call_update",
+        "plan"
+    };
     private readonly AcpJsonRpcClient _rpcClient;
     private readonly Channel<AcpNotification> _sessionNotifications = Channel.CreateUnbounded<AcpNotification>();
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly string? _agentNameHint;
     private readonly IAcpTransportDiagnosticsSource? _diagnosticsSource;
+    private readonly bool _suppressSessionLoadReplay;
+    private volatile bool _replaySuppressed;
     private JsonElement? _initializeResult;
     private Task? _notificationPumpTask;
     private bool _disposed;
@@ -31,13 +45,21 @@ public sealed class AcpSessionClient : IAcpSessionClient
     /// When <see langword="true" />, the default permission answer prefers a one-time allowance over a permanent one. It applies
     /// only to this client, so other ACP providers keep their answers.
     /// </param>
+    /// <param name="suppressSessionLoadReplay">
+    /// When <see langword="true" />, the conversation history an agent replays while <c>session/load</c> runs (message, thought
+    /// and tool-call updates) is dropped instead of being passed on as new output. The replay is cut off at the point where
+    /// <c>session/load</c> returns, so every update after it reaches the caller. It applies only to this client, so other ACP
+    /// providers keep their behaviour.
+    /// </param>
     public AcpSessionClient(
         IAcpTransport transport,
         string? agentNameHint = null,
         AcpPermissionRequestHandler? permissionRequestHandler = null,
-        bool preferOneTimePermission = false)
+        bool preferOneTimePermission = false,
+        bool suppressSessionLoadReplay = false)
     {
         ArgumentNullException.ThrowIfNull(transport);
+        _suppressSessionLoadReplay = suppressSessionLoadReplay;
         _rpcClient = new AcpJsonRpcClient(transport, permissionRequestHandler, preferOneTimePermission);
         _agentNameHint = Process.ArgumentValueNormalizer.NormalizeOptionalValue(agentNameHint);
         _diagnosticsSource = transport as IAcpTransportDiagnosticsSource;
@@ -125,15 +147,36 @@ public sealed class AcpSessionClient : IAcpSessionClient
         var isResumed = normalizedSessionId is not null;
         if (isResumed)
         {
-            sessionResult = await _rpcClient.InvokeAsync<JsonElement>(
-                "session/load",
-                new
+            if (_suppressSessionLoadReplay)
+            {
+                _replaySuppressed = true;
+            }
+
+            try
+            {
+                sessionResult = await _rpcClient.InvokeAsync<JsonElement>(
+                    "session/load",
+                    new
+                    {
+                        sessionId = normalizedSessionId,
+                        cwd = workingDirectory,
+                        mcpServers = Array.Empty<object>()
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (_suppressSessionLoadReplay)
                 {
-                    sessionId = normalizedSessionId,
-                    cwd = workingDirectory,
-                    mcpServers = Array.Empty<object>()
-                },
-                cancellationToken).ConfigureAwait(false);
+                    // The agent writes the replay before it answers session/load, and the RPC client queues notifications in
+                    // arrival order. A marker queued here therefore follows every replayed update; the pump lifts the
+                    // suppression when it reaches it, so nothing sent after the load is dropped.
+                    _rpcClient.EnqueueNotification(new AcpNotification(
+                        SessionLoadBoundaryMethod,
+                        JsonSerializer.SerializeToElement(new { })));
+                }
+            }
+
             resolvedSessionId = normalizedSessionId!;
         }
         else
@@ -315,6 +358,17 @@ public sealed class AcpSessionClient : IAcpSessionClient
         {
             await foreach (var notification in _rpcClient.ReceiveNotificationsAsync(cancellationToken).ConfigureAwait(false))
             {
+                if (string.Equals(notification.Method, SessionLoadBoundaryMethod, StringComparison.Ordinal))
+                {
+                    _replaySuppressed = false;
+                    continue;
+                }
+
+                if (_replaySuppressed && IsReplayedHistoryUpdate(notification))
+                {
+                    continue;
+                }
+
                 await _sessionNotifications.Writer.WriteAsync(notification, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -329,6 +383,22 @@ public sealed class AcpSessionClient : IAcpSessionClient
         {
             _sessionNotifications.Writer.TryComplete(terminalException);
         }
+    }
+
+    private static bool IsReplayedHistoryUpdate(AcpNotification notification)
+    {
+        if (!string.Equals(notification.Method, "session/update", StringComparison.OrdinalIgnoreCase) ||
+            notification.Parameters.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var update = notification.Parameters.TryGetProperty("update", out var updateElement) &&
+                     updateElement.ValueKind == JsonValueKind.Object
+            ? updateElement
+            : notification.Parameters;
+        var kind = TryGetString(update, "sessionUpdate") ?? TryGetString(update, "kind") ?? TryGetString(update, "type");
+        return kind is not null && ReplayedHistoryUpdateKinds.Contains(kind);
     }
 
     private void TryEnqueuePromptCompletedNotification(string sessionId, JsonElement promptResult)

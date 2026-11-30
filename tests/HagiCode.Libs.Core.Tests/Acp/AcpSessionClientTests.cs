@@ -336,6 +336,108 @@ public sealed class AcpSessionClientTests
         ignoredComment.ShouldBe("// ready");
     }
 
+    [Test]
+    public async Task StartSessionAsync_drops_history_replayed_during_session_load_when_asked_to()
+    {
+        var transport = ReplayingLoadTransport();
+        await using var client = new AcpSessionClient(transport, suppressSessionLoadReplay: true);
+        await client.ConnectAsync();
+
+        await client.StartSessionAsync("/tmp/project", "session-123", null);
+        await client.SendPromptAsync("session-123", "next");
+
+        var received = await ReadAsync(client, 2);
+
+        // The replayed user and agent chunks and the replayed tool call are gone. The first update after the load is the new one.
+        received.ShouldBe(["new answer", "prompt_completed"]);
+    }
+
+    [Test]
+    public async Task StartSessionAsync_keeps_replayed_history_by_default()
+    {
+        var transport = ReplayingLoadTransport();
+        await using var client = new AcpSessionClient(transport);
+        await client.ConnectAsync();
+
+        await client.StartSessionAsync("/tmp/project", "session-123", null);
+        await client.SendPromptAsync("session-123", "next");
+
+        var received = await ReadAsync(client, 5);
+
+        received.ShouldBe(["old question", "old answer", "tool_call", "new answer", "prompt_completed"]);
+    }
+
+    [Test]
+    public async Task StartSessionAsync_suppression_ends_when_a_failed_load_ends()
+    {
+        var transport = new ScriptedAcpTransport(request => request.Method switch
+        {
+            "initialize" => [CreateJsonRpcResult(request.Id, """{"protocolVersion":1}""")],
+            "session/load" =>
+            [
+                CreateUpdate("agent_message_chunk", """{"type":"text","text":"old answer"}"""),
+                "{\"jsonrpc\":\"2.0\",\"id\":\"" + request.Id + "\",\"error\":{\"code\":-32002,\"message\":\"Session not found\"}}"
+            ],
+            "session/prompt" =>
+            [
+                CreateUpdate("agent_message_chunk", """{"type":"text","text":"later text"}"""),
+                CreateJsonRpcResult(request.Id, """{"stopReason":"end_turn"}""")
+            ],
+            _ => throw new InvalidOperationException($"Unexpected ACP method: {request.Method}")
+        });
+        await using var client = new AcpSessionClient(transport, suppressSessionLoadReplay: true);
+        await client.ConnectAsync();
+
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await client.StartSessionAsync("/tmp/project", "session-123", null));
+        await client.SendPromptAsync("session-123", "next");
+
+        var received = await ReadAsync(client, 2);
+        received.ShouldBe(["later text", "prompt_completed"]);
+    }
+
+    private static ScriptedAcpTransport ReplayingLoadTransport() => new(request => request.Method switch
+    {
+        "initialize" => [CreateJsonRpcResult(request.Id, """{"protocolVersion":1}""")],
+        "session/load" =>
+        [
+            CreateUpdate("user_message_chunk", """{"type":"text","text":"old question"}"""),
+            CreateUpdate("agent_message_chunk", """{"type":"text","text":"old answer"}"""),
+            CreateUpdate("tool_call", null),
+            CreateJsonRpcResult(request.Id, """{"sessionId":"session-123"}""")
+        ],
+        "session/prompt" =>
+        [
+            CreateUpdate("agent_message_chunk", """{"type":"text","text":"new answer"}"""),
+            CreateJsonRpcResult(request.Id, """{"stopReason":"end_turn"}""")
+        ],
+        _ => throw new InvalidOperationException($"Unexpected ACP method: {request.Method}")
+    });
+
+    private static string CreateUpdate(string kind, string? contentJson) =>
+        "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"session-123\",\"update\":{\"sessionUpdate\":\"" +
+        kind + "\"" + (contentJson is null ? string.Empty : ",\"content\":" + contentJson) + "}}}";
+
+    // Reads the next notifications as a short label each: the chunk text, or the update kind when it has no text.
+    private static async Task<List<string>> ReadAsync(AcpSessionClient client, int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var labels = new List<string>();
+        await foreach (var notification in client.ReceiveNotificationsAsync(timeout.Token))
+        {
+            var update = notification.Parameters.GetProperty("update");
+            labels.Add(update.TryGetProperty("content", out var content) && content.TryGetProperty("text", out var text)
+                ? text.GetString()!
+                : update.GetProperty("sessionUpdate").GetString()!);
+            if (labels.Count == count)
+            {
+                break;
+            }
+        }
+
+        return labels;
+    }
+
     private static string CreateJsonRpcResult(string id, string rawResultJson)
     {
         return "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"result\":" + rawResultJson + "}";
