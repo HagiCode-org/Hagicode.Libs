@@ -12,7 +12,7 @@
 
 - `src/HagiCode.Libs.Core` - transport, process management, executable discovery, and runtime environment resolution.
 - `src/HagiCode.Libs.Prompts` - file-backed Handlebars prompt catalog loading, override merging, locale fallback, diagnostics, and rendering.
-- `src/HagiCode.Libs.Providers` - provider abstractions, the Claude Code/Copilot/Codex/DeepAgents/Dsh/CodeBuddy/Gemini/Antigravity/Hermes/Junie/Kimi/Kiro/OpenCode/Omp/Pi/QoderCLI providers, and optional DI registration.
+- `src/HagiCode.Libs.Providers` - provider abstractions, the Claude Code/Copilot/Codex/DeepAgents/Dsh/CodeBuddy/Antigravity/Hermes/Junie/Kimi/Kiro/OpenCode/Omp/Pi/QoderCLI providers, and optional DI registration.
 - `src/HagiCode.Libs.Skills` - skills-oriented infrastructure. Its first shipped capability is a typed online API client for search, well-known discovery, audit, telemetry, and GitHub metadata/tree requests.
 - `src/HagiCode.Libs.Imaging` - in-process AVIF conversion (PNG, JPEG, WebP and GIF first frame to AVIF) with bundled libvips native libraries. No `ffmpeg`, `avifenc` or other tool is used or looked up. Tests: `tests/HagiCode.Libs.Imaging.Tests`. Backend integration guide: `docs/avif-backend-integration-guide.md`.
 - `src/HagiCode.Libs.Git` - typed Git client (`IGitClient`) for repository discovery and state inspection. Backend integration guide: `docs/git-backend-integration-guide.md`.
@@ -77,7 +77,6 @@ using HagiCode.Libs.Providers.Codebuddy;
 using HagiCode.Libs.Providers.Copilot;
 using HagiCode.Libs.Providers.Codex;
 using HagiCode.Libs.Providers.DeepAgents;
-using HagiCode.Libs.Providers.Gemini;
 using HagiCode.Libs.Providers.Hermes;
 using HagiCode.Libs.Providers.Kimi;
 using HagiCode.Libs.Providers.Kiro;
@@ -94,7 +93,6 @@ var codebuddy = provider.GetRequiredService<ICliProvider<CodebuddyOptions>>();
 var copilot = provider.GetRequiredService<ICliProvider<CopilotOptions>>();
 var codex = provider.GetRequiredService<ICodexProvider>();
 var deepAgents = provider.GetRequiredService<ICliProvider<DeepAgentsOptions>>();
-var gemini = provider.GetRequiredService<ICliProvider<GeminiOptions>>();
 var hermes = provider.GetRequiredService<ICliProvider<HermesOptions>>();
 var kimi = provider.GetRequiredService<ICliProvider<KimiOptions>>();
 var kiro = provider.GetRequiredService<ICliProvider<KiroOptions>>();
@@ -137,7 +135,6 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 | Codex | `@openai/codex` | 0.115.0 | Yes |
 | OpenCode | `@opencode/cli` | 2.2.7 | Yes |
 | CodeBuddy | (private) | — | No |
-| Gemini | (local / explicit validation) | — | No |
 | Hermes | (private) | — | No |
 | Kimi | (local / explicit validation) | — | No |
 | Pi | `@earendil-works/pi-coding-agent` (local / explicit validation, Node >=22.19.0) | — | No |
@@ -207,7 +204,7 @@ Verified with Claude Code 2.1.292 and 2.1.295: `--thinking-display summarized` r
 
 Built-in providers now participate in a shared pooling architecture:
 
-- ACP providers (`CodeBuddy`, `Gemini`, `Hermes`, `Kimi`, `Kiro`, `QoderCLI`) lease warm ACP sessions from the shared `CliProviderPoolCoordinator`.
+- ACP providers (`CodeBuddy`, `Hermes`, `Kimi`, `Kiro`, `QoderCLI`) lease warm ACP sessions from the shared `CliProviderPoolCoordinator`.
 - `Claude Code` keeps native `SessionId` / `Resume` continuity but always starts a fresh local CLI transport for each invocation and disposes it after the terminal message. A `result` is terminal only once no background subagent is still running and every started turn has produced its `result`; the turn that launches a background subagent ends with its own `result`, and the subagent's output plus the follow-up turn keep streaming afterwards. A subagent can also finish its turn while a background command or monitor it started (a task with a `parent_task_id`) is still running; the CLI resumes that subagent when the task ends, so the run stays open for it, bounded by `ClaudeCodeOptions.SubagentBackgroundWorkTimeout` (default 20 minutes, `Timeout.InfiniteTimeSpan` for no limit). Background work the main agent armed with a declared timeout is awaited too: a `Monitor` (`timeout_ms`) or a `Bash` command run in the background with an explicit `timeout`. The agent ends its turn to wait for their events or exit, and closing the stream would kill them, so the run stays open until the task's own timeout plus `ClaudeCodeOptions.BackgroundWorkGracePeriod` (default 1 minute) has passed, which the CLI enforces by ending the task. Both appear as plain `local_bash` tasks and are recognised by their tool call. A background `Bash` command with no `timeout` is awaited as well, because an agent that starts a build this way and ends its turn to wait for it would otherwise lose the build and its notification when the stream closes; the CLI has no limit for such a command, so the bound is the host's, `ClaudeCodeOptions.UntimedBackgroundCommandTimeout` (default 30 minutes, counted from the command's start, without the grace period; `Timeout.InfiniteTimeSpan` for no limit, `TimeSpan.Zero` to never await it). A command meant to run for good, such as a dev server, therefore keeps the run open until that limit passes or the run is stopped. A subagent or background command that finishes while the main agent is still writing its final answer is reported mid-turn, but the CLI can only hand it to the agent by starting another turn right after the `result` (it attaches notifications to the request after a tool result, and there is none left); the run therefore waits for that follow-up turn to start, bounded by `ClaudeCodeOptions.NotificationTurnTimeout` (default 10 seconds), instead of closing the stream first. A notification that was already handed over (a tool result of the main agent follows it, or the CLI replayed it with `origin.kind` `task-notification`) needs no follow-up turn.
   While a run waits, `ClaudeCodeProvider` also yields synthetic `agent_work_snapshot` messages (`HagiCode.Libs.Core.AgentWork.AgentWorkSnapshot`, read back with `AgentWorkSnapshot.TryFromCliMessage`) that tell the caller what the host is waiting on. Each snapshot is the complete item list: a `subagent` for every `local_agent` task, and a `monitor` for a `Monitor`, a timed background `Bash` command, or any task a subagent owns (nested under its subagent through `parentId`). An item carries its title, a truncated command, its start and `deadlineAt`, the subagent's final summary, and `blocksCompletion`, which is true exactly while the completion tracker keeps the run open for it. A snapshot is placed right after the CLI message that changed it, at most one per message and only on change; it holds no raw CLI JSON and never alters when the run completes. Status events for a task that never started in the run (a resumed session replays stopped notifications of its old tasks) create no item. Callers that persist or parse every message of the stream must recognize the type and skip it.
   `ClaudeCodeOptions.UserInputHandler` lets the agent ask the user questions during a run. It is `null` by default and then nothing changes. When it is set, the provider adds `--permission-prompt-tool stdio` to the CLI arguments, which makes the CLI register `AskUserQuestion` and send its permission prompts to the host as `control_request` messages. An `AskUserQuestion` request (`ClaudeUserInputRequest`: request and tool-use ids, questions with header, options and `multiSelect`, and the original input) is passed to the handler in a background task, so the stream keeps flowing while the question is pending. The handler returns a `ClaudeUserInputResponse` with the chosen option labels or free text for each question text; the provider writes `control_response` `allow` with `updatedInput` equal to the original input plus an `answers` object, and joins the values of a multi-select question with a comma and a space. Returning `null`, a handler that throws, `ClaudeCodeOptions.QuestionTimeout` (default 30 minutes, `Timeout.InfiniteTimeSpan` for no limit) passing, or a caller cancellation answer `deny` with a message, so the CLI reports the call under `permission_denials` and the run still reaches its normal result (a cancellation ends the stream with `OperationCanceledException` as before, after a best-effort deny). While a question is pending the other wait bounds (`PromptStartTimeout`, `SubagentBackgroundWorkTimeout`, the monitor deadline plus `BackgroundWorkGracePeriod`) do not end the run; they apply again once it is resolved. Every other `can_use_tool` request is denied at once with a fixed message and never reaches the handler, which is what the CLI does today for a tool its permission mode does not approve. The CLI echoes the host's own `control_response` on stdout; the provider drops that echo. The request is identified by the tool name because CLI 2.1.159 does not send `requires_user_interaction`, which 2.1.292 does. The interactive request is also yielded to the caller as a `control_request` stream message, in the position it arrived and after the output that preceded it, and `ClaudeUserInputRequest.TryFromCliMessage` reads it back. Like `agent_work_snapshot`, callers that persist or parse every message of the stream must recognize the type and skip or handle it; requests the provider answers itself are not passed on.
@@ -238,7 +235,7 @@ Operational notes:
 - Idle entries are reaped before capacity failures are reported; if a provider is still full after TTL cleanup, the oldest idle entry is evicted next.
 - Faulted transports and broken ACP sessions are removed immediately instead of being returned to the pool.
 - `CliAcpSessionPool.GetDiagnosticsSnapshot()` now reports global plus provider-scoped hit/miss/evict/fault counters, along with the latest eviction/fault reason; the pool also emits structured logs and `System.Diagnostics.Metrics` counters for monitoring hooks.
-- Default ACP idle TTL baselines remain provider-specific: `codebuddy/deepagents/gemini/kimi/kiro/qodercli=10m` and `hermes=24h`. `claude-code`, `codex`, `copilot`, and `opencode` do not register shared local-runtime TTL entries.
+- Default ACP idle TTL baselines remain provider-specific: `codebuddy/deepagents/kimi/kiro/qodercli=10m` and `hermes=24h`. `claude-code`, `codex`, `copilot`, and `opencode` do not register shared local-runtime TTL entries.
 - Hosts can enable `CliProcessOwnershipOptions` to persist managed subprocess PID ownership. The ledger, snapshots, termination and Windows containment built on it are described in [Process ownership, snapshots and termination](#process-ownership-snapshots-and-termination).
 
 CodeBuddy execution options cover the ACP-specific runtime settings without forcing raw command lines:
@@ -341,28 +338,6 @@ await foreach (var message in hermes.ExecuteAsync(options, "Reply with exactly t
 ```
 
 Hermes `SessionId` still means a session reuse key within the current provider instance; `ModeId` takes part in the shared pool fingerprint and is re-applied after an ACP session is created or reused.
-
-Gemini execution options cover ACP bootstrap, optional authentication, and `session/load` resume without forcing consumers to handcraft JSON-RPC calls:
-
-```csharp
-var options = new GeminiOptions
-{
-    WorkingDirectory = "/path/to/repo",
-    Model = "gemini-2.5-pro",
-    AuthenticationMethod = "token",
-    AuthenticationToken = "<token>",
-    AuthenticationInfo = new Dictionary<string, string?>
-    {
-        ["region"] = "global"
-    },
-    ExtraArguments = ["--profile", "smoke"]
-};
-
-await foreach (var message in gemini.ExecuteAsync(options, "Reply with exactly the word 'pong'"))
-{
-    Console.WriteLine($"{message.Type}: {message.Content}");
-}
-```
 
 Kimi execution options cover ACP bootstrap, optional authentication, and `session/load` resume without forcing consumers to handcraft JSON-RPC calls:
 

@@ -1,6 +1,6 @@
 # HagiCode.Libs.Providers
 
-`HagiCode.Libs.Providers` builds on `HagiCode.Libs.Core` and adds reusable provider abstractions plus built-in integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Gemini, Antigravity, Junie, Hermes, Dsh, Kimi, Kiro, OpenCode, Pi, OMP, and QoderCLI.
+`HagiCode.Libs.Providers` builds on `HagiCode.Libs.Core` and adds reusable provider abstractions plus built-in integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Antigravity, Junie, Hermes, Dsh, Kimi, Kiro, OpenCode, Pi, OMP, and QoderCLI.
 
 ## What is included
 
@@ -30,7 +30,6 @@ using HagiCode.Libs.Providers.Copilot;
 using HagiCode.Libs.Providers.Codex;
 using HagiCode.Libs.Providers.DeepAgents;
 using HagiCode.Libs.Providers.Dsh;
-using HagiCode.Libs.Providers.Gemini;
 using HagiCode.Libs.Providers.Junie;
 using HagiCode.Libs.Providers.Hermes;
 using HagiCode.Libs.Providers.Kimi;
@@ -50,7 +49,6 @@ var copilot = serviceProvider.GetRequiredService<ICliProvider<CopilotOptions>>()
 var codex = serviceProvider.GetRequiredService<ICodexProvider>();
 var deepAgents = serviceProvider.GetRequiredService<ICliProvider<DeepAgentsOptions>>();
 var dsh = serviceProvider.GetRequiredService<ICliProvider<DshOptions>>();
-var gemini = serviceProvider.GetRequiredService<ICliProvider<GeminiOptions>>();
 var junie = serviceProvider.GetRequiredService<ICliProvider<JunieOptions>>();
 var hermes = serviceProvider.GetRequiredService<ICliProvider<HermesOptions>>();
 var kimi = serviceProvider.GetRequiredService<ICliProvider<KimiOptions>>();
@@ -666,7 +664,6 @@ Behaviour that follows from the probe:
 - Interactive provider transports still use `CliProcessManager` directly because they need open stdio sessions.
 - The new execution facade is intended for provider-facing adapters, diagnostics, and one-shot probes such as version checks.
 - Provider callers should continue passing structured option models; the new facade is additive and does not replace provider-specific option records.
-- `gemini` is the canonical built-in provider name; `ProviderRegistry` and the dedicated console also accept `gemini-cli` as an alias.
 - `junie` is the canonical built-in provider name; `ProviderRegistry` also accepts `junie-cli` as an alias and boots ACP through `junie --acp=true`.
 - `antigravity` is the canonical built-in provider name; `ProviderRegistry` also accepts `antigravity-cli` as an alias and boots ACP through `agy acp --stdio`. See the Antigravity CLI probe above for the sign-in rules.
 - `dsh` is the canonical built-in provider name; `ProviderRegistry` also accepts `dsh-cli` as an alias and boots ACP through `dsh --profile acp`. Caller-supplied `--profile` arguments are rejected. Before any ACP start, the `dsh --help` banner (`DeepSeek Harness`) is checked so an unrelated distributed-shell `dsh` is not driven as an agent.
