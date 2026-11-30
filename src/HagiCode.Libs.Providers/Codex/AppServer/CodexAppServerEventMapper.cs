@@ -22,6 +22,9 @@ internal sealed class CodexAppServerEventMapper
     private const string ItemStartedMethod = "item/started";
     private const string ItemCompletedMethod = "item/completed";
     private const string TokenUsageUpdatedMethod = "thread/tokenUsage/updated";
+    private const string ReasoningSummaryTextDeltaMethod = "item/reasoning/summaryTextDelta";
+    private const string ReasoningSummaryPartAddedMethod = "item/reasoning/summaryPartAdded";
+    private const string ReasoningTextDeltaMethod = "item/reasoning/textDelta";
     private const string ErrorMethod = "error";
 
     private const string TurnInterruptedMessage = "Codex turn was interrupted.";
@@ -43,6 +46,7 @@ internal sealed class CodexAppServerEventMapper
     private long _outputTokens;
     private string? _resultText;
     private string? _lastErrorMessage;
+    private readonly Dictionary<string, ReasoningAccumulator> _reasoning = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Maps one notification of the turn <paramref name="expectedTurnId"/>. Notifications of other turns, and notifications
@@ -71,6 +75,11 @@ internal sealed class CodexAppServerEventMapper
 
             case ItemCompletedMethod:
                 return MapItemEvent(parameters, expectedTurnId, started: false);
+
+            case ReasoningSummaryTextDeltaMethod:
+            case ReasoningSummaryPartAddedMethod:
+            case ReasoningTextDeltaMethod:
+                return MapReasoningDelta(method, parameters, expectedTurnId);
 
             case ErrorMethod:
                 if (IsTurnId(parameters, expectedTurnId)
@@ -122,6 +131,43 @@ internal sealed class CodexAppServerEventMapper
             "webSearch" => new WebSearchItem(id, ReadString(item, "query") ?? string.Empty),
             _ => new UnknownThreadItem(id, type, item.Clone())
         };
+    }
+
+    /// <summary>
+    /// Turns one reasoning delta notification into an <see cref="ItemUpdatedEvent"/> that carries the reasoning text so far, laid
+    /// out the way <c>item/completed</c> lays it out (summary parts, then raw content parts, joined by a newline). A consumer that
+    /// diffs successive texts of one item therefore sees a prefix on every update and again on the completed item.
+    /// </summary>
+    private ThreadEvent? MapReasoningDelta(string method, JsonElement parameters, string? expectedTurnId)
+    {
+        var itemId = ReadString(parameters, "itemId");
+        if (!IsTurnId(parameters, expectedTurnId) || string.IsNullOrEmpty(itemId))
+        {
+            return null;
+        }
+
+        if (!_reasoning.TryGetValue(itemId, out var accumulator))
+        {
+            accumulator = new ReasoningAccumulator();
+            _reasoning[itemId] = accumulator;
+        }
+
+        switch (method)
+        {
+            case ReasoningSummaryPartAddedMethod:
+                accumulator.EnsureSummaryPart((int)ReadLong(parameters, "summaryIndex"));
+                return null;
+
+            case ReasoningSummaryTextDeltaMethod:
+                accumulator.AppendSummary((int)ReadLong(parameters, "summaryIndex"), ReadString(parameters, "delta"));
+                break;
+
+            default:
+                accumulator.AppendContent((int)ReadLong(parameters, "contentIndex"), ReadString(parameters, "delta"));
+                break;
+        }
+
+        return new ItemUpdatedEvent(new ReasoningItem(itemId, accumulator.ToText()));
     }
 
     private ThreadEvent? MapItemEvent(JsonElement parameters, string? expectedTurnId, bool started)
@@ -366,5 +412,30 @@ internal sealed class CodexAppServerEventMapper
 
         value = default;
         return false;
+    }
+
+    private sealed class ReasoningAccumulator
+    {
+        private readonly List<StringBuilder> _summary = [];
+        private readonly List<StringBuilder> _content = [];
+
+        public void EnsureSummaryPart(int index) => Part(_summary, index);
+
+        public void AppendSummary(int index, string? delta) => Part(_summary, index).Append(delta);
+
+        public void AppendContent(int index, string? delta) => Part(_content, index).Append(delta);
+
+        public string ToText() => string.Join('\n', _summary.Concat(_content).Select(static part => part.ToString()));
+
+        private static StringBuilder Part(List<StringBuilder> parts, int index)
+        {
+            index = Math.Max(index, 0);
+            while (parts.Count <= index)
+            {
+                parts.Add(new StringBuilder());
+            }
+
+            return parts[index];
+        }
     }
 }

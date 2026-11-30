@@ -1131,6 +1131,65 @@ public sealed class CodexAppServerClientTests
         }
     };
 
+    [Test]
+    public async Task Reasoning_deltas_become_item_updates_that_extend_into_the_completed_reasoning_text()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var events = StartTurn(client, server, cts.Token);
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        server.Notify("item/reasoning/summaryPartAdded", ReasoningDelta("r-1", "summaryIndex", 0, null));
+        server.Notify("item/reasoning/summaryTextDelta", ReasoningDelta("r-1", "summaryIndex", 0, "Check "));
+        server.Notify("item/reasoning/summaryTextDelta", ReasoningDelta("r-1", "summaryIndex", 0, "the sum."));
+        server.Notify("item/reasoning/summaryPartAdded", ReasoningDelta("r-1", "summaryIndex", 1, null));
+        server.Notify("item/reasoning/summaryTextDelta", ReasoningDelta("r-1", "summaryIndex", 1, "Then primes."));
+        // A delta of another turn is not part of this turn.
+        var foreign = ReasoningDelta("r-2", "summaryIndex", 0, "other");
+        foreign["turnId"] = "turn-other";
+        server.Notify("item/reasoning/summaryTextDelta", foreign);
+        server.Notify("item/completed", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = TurnId,
+            ["item"] = new JsonObject
+            {
+                ["type"] = "reasoning",
+                ["id"] = "r-1",
+                ["summary"] = new JsonArray("Check the sum.", "Then primes."),
+                ["content"] = new JsonArray()
+            }
+        });
+        server.Notify("turn/completed", TurnCompleted("completed"));
+
+        var collected = await events;
+        var updates = collected.OfType<ItemUpdatedEvent>().Select(updated => updated.Item.ShouldBeOfType<ReasoningItem>().Text).ToList();
+        updates.ShouldBe(["Check ", "Check the sum.", "Check the sum.\nThen primes."]);
+        var completed = collected.OfType<ItemCompletedEvent>().Single().Item.ShouldBeOfType<ReasoningItem>();
+        completed.Text.ShouldBe("Check the sum.\nThen primes.");
+        completed.Text.StartsWith(updates[^1], StringComparison.Ordinal).ShouldBeTrue();
+    }
+
+    private static JsonObject ReasoningDelta(string itemId, string indexProperty, int index, string? delta)
+    {
+        var parameters = new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turnId"] = TurnId,
+            ["itemId"] = itemId,
+            [indexProperty] = index
+        };
+        if (delta is not null)
+        {
+            parameters["delta"] = delta;
+        }
+
+        return parameters;
+    }
+
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(30));
 
     private static async Task<CodexUserQuestionResponse?> WaitForever(CancellationToken token)
