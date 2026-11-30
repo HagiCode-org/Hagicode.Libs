@@ -36,14 +36,11 @@ public sealed partial class CliInstallRegistryTests
     }
 
     [Test]
-    public void Descriptors_include_gemini_with_explicit_local_only_metadata()
+    public void Descriptors_exclude_the_retired_gemini_cli()
     {
-        var descriptor = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "Gemini");
-
-        descriptor.NpmPackage.ShouldBeEmpty();
-        descriptor.PinnedVersion.ShouldBeEmpty();
-        descriptor.ExecutableCandidates.ShouldBe(["gemini", "gemini-cli"]);
-        descriptor.IsPubliclyInstallable.ShouldBeFalse();
+        CliInstallRegistry.Descriptors.Any(d => d.ProviderName == "Gemini").ShouldBeFalse();
+        CliInstallRegistry.Descriptors.Any(d => d.ExecutableCandidates.Contains("gemini")).ShouldBeFalse();
+        CliInstallRegistry.FindByProviderName("Gemini").ShouldBeNull();
     }
 
     [Test]

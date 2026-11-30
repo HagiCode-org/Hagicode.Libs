@@ -5,7 +5,6 @@ using HagiCode.Libs.Core.Transport;
 using HagiCode.Libs.Providers.Codebuddy;
 using HagiCode.Libs.Providers.DeepAgents;
 using HagiCode.Libs.Providers.Dsh;
-using HagiCode.Libs.Providers.Gemini;
 using HagiCode.Libs.Providers.Hermes;
 using HagiCode.Libs.Providers.Antigravity;
 using HagiCode.Libs.Providers.Junie;
@@ -106,7 +105,7 @@ internal static class ToolCallFixtureCatalog
 {
     public static readonly IReadOnlyCollection<string> ToolCallEmittingProviders = new HashSet<string>(StringComparer.Ordinal)
     {
-        "antigravity", "claude-code", "codex", "codebuddy", "deepagents", "dsh", "gemini", "hermes", "junie", "kimi", "kiro-cli",
+        "antigravity", "claude-code", "codex", "codebuddy", "deepagents", "dsh", "hermes", "junie", "kimi", "kiro-cli",
         "omp", "pi", "qodercli",
     };
 }
@@ -140,7 +139,6 @@ internal static class ToolCallFixtureReplay
     {
         Func<AcpNotification, IReadOnlyList<CliMessage>> normalize = provider switch
         {
-            "gemini" => GeminiAcpMessageMapper.NormalizeNotification,
             "kimi" => KimiAcpMessageMapper.NormalizeNotification,
             "antigravity" => AntigravityAcpMessageMapper.NormalizeNotification,
             "junie" => JunieAcpMessageMapper.NormalizeNotification,

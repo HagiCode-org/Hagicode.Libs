@@ -4,7 +4,6 @@ using HagiCode.Libs.Providers.ClaudeCode;
 using HagiCode.Libs.Providers.Codebuddy;
 using HagiCode.Libs.Providers.DeepAgents;
 using HagiCode.Libs.Providers.Dsh;
-using HagiCode.Libs.Providers.Gemini;
 using HagiCode.Libs.Providers.OpenCode;
 using HagiCode.Libs.Providers.Omp;
 using HagiCode.Libs.Providers.Pi;
@@ -48,7 +47,7 @@ public sealed class ProviderRegistryTests
     }
 
     [Test]
-    public async Task AddHagiCodeLibs_registers_gemini_aliases_in_provider_registry()
+    public async Task AddHagiCodeLibs_does_not_register_retired_gemini_aliases()
     {
         var services = new ServiceCollection();
         services.AddHagiCodeLibs();
@@ -56,9 +55,9 @@ public sealed class ProviderRegistryTests
         await using var serviceProvider = services.BuildServiceProvider();
         var registry = serviceProvider.GetRequiredService<ProviderRegistry>();
 
-        registry.GetProvider("gemini-cli").ShouldNotBeNull();
-        registry.GetProvider<GeminiOptions>("gemini").ShouldBeOfType<GeminiProvider>();
-        registry.GetProvider<GeminiOptions>("gemini-cli").ShouldBeOfType<GeminiProvider>();
+        registry.GetProvider("gemini").ShouldBeNull();
+        registry.GetProvider("gemini-cli").ShouldBeNull();
+        registry.GetAllProviders().Select(static provider => provider.Name).ShouldNotContain("gemini");
     }
 
     [Test]

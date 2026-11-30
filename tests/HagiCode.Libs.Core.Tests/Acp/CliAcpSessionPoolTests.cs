@@ -224,9 +224,9 @@ public sealed class CliAcpSessionPoolTests
         var settings = new CliPoolSettings { IdleTimeout = TimeSpan.FromMinutes(5), MaxActiveSessions = 1 };
 
         await using var lease = await pool.AcquireAsync(
-            CreateRequest("gemini", "leased-key", "fp-1", settings),
+            CreateRequest("copilot", "leased-key", "fp-1", settings),
             _ => Task.FromResult(new PooledAcpSessionEntry(
-                "gemini",
+                "copilot",
                 "session-1",
                 new StubAcpSessionClient(),
                 "fp-1",
@@ -236,8 +236,8 @@ public sealed class CliAcpSessionPoolTests
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
             await pool.AcquireAsync(
-                CreateRequest("gemini", "other-key", "fp-2", settings),
-                _ => Task.FromResult(CreateEntry("gemini", "session-2", "fp-2", timeProvider))));
+                CreateRequest("copilot", "other-key", "fp-2", settings),
+                _ => Task.FromResult(CreateEntry("copilot", "session-2", "fp-2", timeProvider))));
 
         exception.Message.ShouldContain("maximum active session limit");
     }

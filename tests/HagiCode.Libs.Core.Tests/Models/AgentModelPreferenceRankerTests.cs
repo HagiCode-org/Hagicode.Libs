@@ -38,11 +38,11 @@ public sealed class AgentModelPreferenceRankerTests
             M("claude-opus", "claude", 1),
             M("glm", "claude-compatible", 2),
             M("gpt-b", "gpt", 4),
-            M("gemini", "other", 3),
+            M("unlisted", "other", 3),
             M("gpt-a", "gpt", 5),
         ]);
 
-        Ids(ranked).ShouldBe(["gpt-b", "gpt-a", "claude-opus", "glm", "gemini"]);
+        Ids(ranked).ShouldBe(["gpt-b", "gpt-a", "claude-opus", "glm", "unlisted"]);
     }
 
     [Test]
@@ -50,14 +50,14 @@ public sealed class AgentModelPreferenceRankerTests
     {
         var ranked = AgentModelPreferenceRanker.Order("claude",
         [
-            M("gemini", "other", 1),
+            M("unlisted", "other", 1),
             M("gpt", "gpt", 2),
             M("glm", "claude-compatible", 3),
             M("opus", "claude", 4),
             M("minimax", "claude-compatible", 5),
         ]);
 
-        Ids(ranked).ShouldBe(["opus", "glm", "minimax", "gpt", "gemini"]);
+        Ids(ranked).ShouldBe(["opus", "glm", "minimax", "gpt", "unlisted"]);
     }
 
     [Test]

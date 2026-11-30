@@ -170,16 +170,6 @@ public static class CliInstallRegistry
         },
 
         new CliInstallDescriptor(
-            ProviderName: "Gemini",
-            NpmPackage: string.Empty,
-            PinnedVersion: string.Empty,
-            ExecutableCandidates: ["gemini", "gemini-cli"],
-            IsPubliclyInstallable: false)
-        {
-            WindowsExecutableEvidence = "PreferNative, script only. @google/gemini-cli is a Node bundle (bundle/gemini.js, checked at 0.65.0); no native binary was found.",
-        },
-
-        new CliInstallDescriptor(
             ProviderName: "Junie",
             NpmPackage: string.Empty,
             PinnedVersion: string.Empty,

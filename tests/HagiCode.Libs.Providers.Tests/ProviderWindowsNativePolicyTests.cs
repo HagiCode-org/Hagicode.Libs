@@ -3,7 +3,6 @@ using HagiCode.Libs.Core.Discovery;
 using HagiCode.Libs.Core.Process;
 using HagiCode.Libs.Providers.ClaudeCode;
 using HagiCode.Libs.Providers.Copilot;
-using HagiCode.Libs.Providers.Gemini;
 using HagiCode.Libs.Providers.OpenCode;
 using Shouldly;
 
@@ -34,18 +33,6 @@ public sealed class ProviderWindowsNativePolicyTests
 
         var available = sandbox.WithPath(sandbox.Dir("npm"), () =>
             new ClaudeCodeProvider(WindowsResolver(), new CliProcessManager()).IsAvailable);
-
-        available.ShouldBeTrue();
-    }
-
-    [Test]
-    public void Gemini_is_available_on_windows_for_a_script_only_command_script()
-    {
-        using var sandbox = new ProviderSandbox();
-        sandbox.CreateFile("npm", "gemini.cmd");
-
-        var available = sandbox.WithPath(sandbox.Dir("npm"), () =>
-            new GeminiProvider(WindowsResolver(), new CliProcessManager()).IsAvailable);
 
         available.ShouldBeTrue();
     }
