@@ -74,8 +74,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<HermesProvider>();
         services.AddSingleton<KimiProvider>();
         services.AddSingleton<KiroProvider>();
-        services.AddSingleton<OpenCodeStandaloneServerHost>();
-        services.AddSingleton<IOpenCodeStandaloneServerClient>(serviceProvider => serviceProvider.GetRequiredService<OpenCodeStandaloneServerHost>());
         services.AddSingleton<OpenCodeProvider>();
         services.AddSingleton<PiProvider>();
         services.AddSingleton<OmpProvider>();
