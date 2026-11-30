@@ -26,11 +26,10 @@ public sealed class OpenCodeConsoleIntegrationTests
 
         public override IReadOnlyList<string> ExpectedHelpText { get; } =
         [
-            "--model <model>",
+            "--model <provider/model>",
             "--executable <path>",
-            "--base-url <url>",
-            "--workspace <id>",
-            "--arg <value>"
+            "--effort <level>",
+            "--mode <mode>"
         ];
 
         public override string MissingValueOption => "--executable";
@@ -41,25 +40,25 @@ public sealed class OpenCodeConsoleIntegrationTests
             return new OpenCodeConsoleRunner(Definition, _provider, new ProviderConsoleOutputFormatter(output));
         }
 
-        public override IReadOnlyList<string> RuntimeOptionArguments(string repositoryPath) => ["--test-provider-full", "--repo", repositoryPath, "--executable", "/tmp/opencode", "--arg", "--profile=smoke"];
+        public override IReadOnlyList<string> RuntimeOptionArguments(string repositoryPath) => ["--test-provider-full", "--repo", repositoryPath, "--executable", "/tmp/opencode", "--mode", "plan"];
 
         public override void AssertRuntimeOptions(string repositoryPath, string renderedOutput)
         {
             _provider.ReceivedOptions.Count.ShouldBe(5);
             _provider.ReceivedOptions[0].ExecutablePath.ShouldBe("/tmp/opencode");
-            _provider.ReceivedOptions[0].ExtraArguments.ShouldBe(["--profile=smoke"]);
+            _provider.ReceivedOptions[0].Mode.ShouldBe("plan");
             _provider.ReceivedOptions[3].SessionId.ShouldNotBeNullOrWhiteSpace();
             _provider.ReceivedOptions[4].WorkingDirectory.ShouldBe(repositoryPath);
             renderedOutput.ShouldContain("[PASS] opencode / Repository Summary");
         }
 
-        public override IReadOnlyList<string> ExplicitOptionArguments { get; } = ["--test-provider-full", "--model", "anthropic/claude-sonnet-4", "--base-url", "http://127.0.0.1:4096", "--workspace", "team-a"];
+        public override IReadOnlyList<string> ExplicitOptionArguments { get; } = ["--test-provider-full", "--model", "anthropic/claude-sonnet-4", "--effort", "high", "--mode", "build"];
 
         public override void AssertExplicitOptions()
         {
             _provider.ReceivedOptions[0].Model.ShouldBe("anthropic/claude-sonnet-4");
-            _provider.ReceivedOptions[0].BaseUrl.ShouldBe("http://127.0.0.1:4096");
-            _provider.ReceivedOptions[0].Workspace.ShouldBe("team-a");
+            _provider.ReceivedOptions[0].Effort.ShouldBe("high");
+            _provider.ReceivedOptions[0].Mode.ShouldBe("build");
         }
     }
 

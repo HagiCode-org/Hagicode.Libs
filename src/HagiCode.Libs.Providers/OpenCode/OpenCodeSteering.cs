@@ -1,44 +1,45 @@
+using System.Text.Json;
+using HagiCode.Libs.Core.Acp;
+
 namespace HagiCode.Libs.Providers.OpenCode;
 
 /// <summary>The result of asking a running OpenCode execution to take a follow-up message.</summary>
 public enum OpenCodeSteerResult
 {
-    /// <summary>OpenCode accepted the steer request. Its outcome follows through <see cref="OpenCodeRunSteering.OutcomeObserved"/>.</summary>
+    /// <summary>OpenCode answered that the steer was injected into the running turn. Its outcome is reported through <see cref="OpenCodeRunSteering.OutcomeObserved"/>.</summary>
     Sent,
 
-    /// <summary>The execution has no running turn, a question is pending, or OpenCode refused the request. Nothing was sent for the steer.</summary>
+    /// <summary>The execution has no running turn, the process reported no running turn or no prompt, or the steer failed. Nothing is reported for the steer.</summary>
     NotSteerable
 }
 
 /// <summary>The eventual result of one accepted OpenCode steer.</summary>
 public enum OpenCodeSteerOutcome
 {
-    /// <summary>OpenCode reported the steer's inbox item as delivered into the running turn.</summary>
+    /// <summary>OpenCode reported the steer as injected into the running turn.</summary>
     Consumed,
 
-    /// <summary>The turn ended, or the deadline passed, before OpenCode reported delivery.</summary>
+    /// <summary>The turn ended, or the process exited, before the steering answer arrived.</summary>
     NotConsumed
 }
 
 /// <summary>Outcome data for one accepted OpenCode steer.</summary>
 public sealed class OpenCodeSteerOutcomeEventArgs(string steerId, OpenCodeSteerOutcome outcome) : EventArgs
 {
-    /// <summary>Gets the caller-provided steer identity, which is also the message id sent to OpenCode.</summary>
+    /// <summary>Gets the caller-provided steer identity, which is also the <c>clientUserMessageId</c> sent to OpenCode.</summary>
     public string SteerId { get; } = steerId;
 
-    /// <summary>Gets whether OpenCode confirmed delivery into the turn.</summary>
+    /// <summary>Gets whether OpenCode injected the steer into the turn.</summary>
     public OpenCodeSteerOutcome Outcome { get; } = outcome;
 }
 
 /// <summary>Per-execution channel for steering a running OpenCode turn.</summary>
 /// <remarks>
-/// Create a new handle for each execution. The provider attaches it when the prompt is acknowledged and detaches it when the
-/// execution's stream ends, so a steer sent earlier or later returns <see cref="OpenCodeSteerResult.NotSteerable"/> without
-/// sending anything. A steer is sent as a prompt with <c>delivery: "steer"</c> and the steer's own message id. OpenCode 2.0.32
-/// reports consumption with <c>session.inbox.delivered</c> carrying that id; a request that succeeds on its own is only
-/// <see cref="OpenCodeSteerResult.Sent"/>. Each accepted steer resolves once: consumed on that event, or not consumed when the
-/// turn ends first, the deadline passes (<see cref="OpenCodeOptions.SteerDeliveryTimeout"/>), or the stream fails. A steer is
-/// never sent while a question is pending, because OpenCode holds it until the question is answered.
+/// Create a new handle for each execution. The provider attaches it when the prompt starts and detaches it when the execution's
+/// stream ends, so a steer sent earlier or later returns <see cref="OpenCodeSteerResult.NotSteerable"/> without sending anything.
+/// A steer is sent with the <c>_session/steering</c> extension method and the steer's own <c>clientUserMessageId</c>. The answer
+/// <c>injected</c> is the consumption signal; other answers are not steerable. A steer that is still waiting for its answer when
+/// the turn ends is reported as <see cref="OpenCodeSteerOutcome.NotConsumed"/>, once.
 /// </remarks>
 public sealed class OpenCodeRunSteering
 {
@@ -89,187 +90,144 @@ public sealed class OpenCodeRunSteering
 }
 
 /// <summary>
-/// Tracks the steers of one OpenCode turn: registers a steer before its request is sent, resolves it from the inbox events,
-/// and reports every accepted steer exactly once. Only the turn loop reads the events, so the turn loop calls
-/// <see cref="Delivered"/> and <see cref="EndAsync"/>.
+/// Sends the steers of one OpenCode turn and reports each accepted steer exactly once. A steer is accepted only when its answer is
+/// <c>injected</c>. A steer whose answer has not arrived when the turn ends is reported as not consumed, and its late answer is ignored.
 /// </summary>
 internal sealed class OpenCodeSteerTurn : IDisposable
 {
-    private readonly OpenCodeHttpClient _client;
+    internal const string SteeringMethod = "_session/steering";
+
+    private readonly IAcpSessionClient _client;
     private readonly string _sessionId;
     private readonly OpenCodeRunSteering _handle;
     private readonly TimeSpan _deliveryTimeout;
-    private readonly object _sync = new();
+    private readonly object _gate = new();
+    private readonly HashSet<string> _inFlight = new(StringComparer.Ordinal);
+    private bool _active;
 
-    // Serializes the request with the end of the turn, so no steer request can reach OpenCode after the turn was closed.
-    // OpenCode would start a new execution for a steer sent after its turn ended.
-    private readonly SemaphoreSlim _sendGate = new(1, 1);
-    private readonly Dictionary<string, CancellationTokenSource> _pending = new(StringComparer.Ordinal);
-    private Func<bool> _hasPendingForm = static () => false;
-    private bool _running;
-
-    public OpenCodeSteerTurn(OpenCodeHttpClient client, string sessionId, OpenCodeRunSteering handle, TimeSpan deliveryTimeout)
+    public OpenCodeSteerTurn(IAcpSessionClient client, string sessionId, OpenCodeRunSteering handle, TimeSpan deliveryTimeout)
     {
-        _client = client;
-        _sessionId = sessionId;
-        _handle = handle;
+        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _sessionId = sessionId ?? throw new ArgumentNullException(nameof(sessionId));
+        _handle = handle ?? throw new ArgumentNullException(nameof(handle));
         _deliveryTimeout = deliveryTimeout;
     }
 
-    /// <summary>Marks the turn as running and attaches the handle. Called once the prompt is acknowledged.</summary>
-    public void Start(Func<bool> hasPendingForm)
+    /// <summary>
+    /// Attaches the handle to this turn. Steers are accepted from now until <see cref="End"/>.
+    /// </summary>
+    public void Start()
     {
-        lock (_sync)
+        lock (_gate)
         {
-            _hasPendingForm = hasPendingForm;
-            _running = true;
+            _active = true;
         }
 
         _handle.Attach(SteerAsync);
     }
 
-    /// <summary>Resolves a steer as consumed when OpenCode reports its inbox item delivered.</summary>
-    public void Delivered(string? inboxId)
+    /// <summary>
+    /// Sends one steer. Returns <see cref="OpenCodeSteerResult.Sent"/> only when the answer is <c>injected</c>.
+    /// </summary>
+    public async Task<OpenCodeSteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(inboxId))
+        lock (_gate)
         {
-            return;
-        }
-
-        lock (_sync)
-        {
-            if (!_pending.Remove(inboxId, out var deadline))
+            if (!_active)
             {
-                return;
+                return OpenCodeSteerResult.NotSteerable;
             }
 
-            deadline.Cancel();
+            _inFlight.Add(steerId);
         }
 
-        _handle.Report(inboxId, OpenCodeSteerOutcome.Consumed);
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (_deliveryTimeout != Timeout.InfiniteTimeSpan)
+            {
+                linked.CancelAfter(_deliveryTimeout);
+            }
+
+            var answer = await _client.InvokeExtensionRequestAsync(
+                    SteeringMethod,
+                    new
+                    {
+                        sessionId = _sessionId,
+                        clientUserMessageId = steerId,
+                        prompt = new[]
+                        {
+                            new
+                            {
+                                type = "text",
+                                text,
+                            },
+                        },
+                    },
+                    linked.Token)
+                .ConfigureAwait(false);
+
+            var injected = answer.ValueKind == JsonValueKind.Object &&
+                           answer.TryGetProperty("outcome", out var outcome) &&
+                           outcome.ValueKind == JsonValueKind.String &&
+                           string.Equals(outcome.GetString(), "injected", StringComparison.Ordinal);
+
+            if (!Resolve(steerId))
+            {
+                // The turn ended first and already reported this steer as not consumed.
+                return OpenCodeSteerResult.NotSteerable;
+            }
+
+            if (!injected)
+            {
+                return OpenCodeSteerResult.NotSteerable;
+            }
+
+            _handle.Report(steerId, OpenCodeSteerOutcome.Consumed);
+            return OpenCodeSteerResult.Sent;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A refused or timed-out steer is not reported: nothing was accepted for it.
+            Resolve(steerId);
+            _ = exception;
+            return OpenCodeSteerResult.NotSteerable;
+        }
     }
 
     /// <summary>
-    /// Ends the turn: refuses further steers and resolves the leftovers as not consumed. Waits for a steer request already in
-    /// flight, so the end is ordered after it. Safe to call more than once.
+    /// Ends the turn: detaches the handle and reports each steer still waiting for its answer as not consumed.
     /// </summary>
-    public async Task EndAsync()
+    public void End()
     {
-        await _sendGate.WaitAsync().ConfigureAwait(false);
-        List<string> leftovers;
-        try
+        List<string> pending;
+        lock (_gate)
         {
-            lock (_sync)
-            {
-                _running = false;
-                leftovers = [.. _pending.Keys];
-                foreach (var deadline in _pending.Values)
-                {
-                    deadline.Cancel();
-                }
-
-                _pending.Clear();
-            }
-        }
-        finally
-        {
-            _sendGate.Release();
+            _active = false;
+            pending = _inFlight.ToList();
+            _inFlight.Clear();
         }
 
-        foreach (var steerId in leftovers)
+        _handle.Detach();
+        foreach (var steerId in pending)
         {
             _handle.Report(steerId, OpenCodeSteerOutcome.NotConsumed);
         }
     }
 
-    /// <summary>Detaches the handle. Leftover steers are already resolved by <see cref="EndAsync"/>.</summary>
     public void Dispose()
     {
-        _handle.Detach();
+        End();
     }
 
-    private async Task<OpenCodeSteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken)
+    /// <summary>
+    /// Removes the steer from the in-flight set. Returns false when the turn already resolved it.
+    /// </summary>
+    private bool Resolve(string steerId)
     {
-        try
+        lock (_gate)
         {
-            await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return _inFlight.Remove(steerId);
         }
-        catch (OperationCanceledException)
-        {
-            return OpenCodeSteerResult.NotSteerable;
-        }
-
-        try
-        {
-            CancellationTokenSource deadline;
-            lock (_sync)
-            {
-                // Refused when the turn is not running or a question is pending. Registration comes before the request, so
-                // an event for this steer cannot arrive before it is tracked.
-                if (!_running || _hasPendingForm())
-                {
-                    return OpenCodeSteerResult.NotSteerable;
-                }
-
-                deadline = new CancellationTokenSource();
-                _pending[steerId] = deadline;
-            }
-
-            try
-            {
-                await _client.SendSteerAsync(_sessionId, steerId, text, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // OpenCode refused the request, or it failed. The steer was never accepted, so it gets no outcome.
-                RemoveSilently(steerId, deadline);
-                return OpenCodeSteerResult.NotSteerable;
-            }
-            catch (OperationCanceledException)
-            {
-                RemoveSilently(steerId, deadline);
-                return OpenCodeSteerResult.NotSteerable;
-            }
-
-            _ = DeadlineAsync(steerId, deadline.Token);
-            return OpenCodeSteerResult.Sent;
-        }
-        finally
-        {
-            _sendGate.Release();
-        }
-    }
-
-    private void RemoveSilently(string steerId, CancellationTokenSource deadline)
-    {
-        lock (_sync)
-        {
-            if (_pending.Remove(steerId))
-            {
-                deadline.Cancel();
-            }
-        }
-    }
-
-    private async Task DeadlineAsync(string steerId, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(_deliveryTimeout, token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        lock (_sync)
-        {
-            if (!_pending.Remove(steerId))
-            {
-                return;
-            }
-        }
-
-        _handle.Report(steerId, OpenCodeSteerOutcome.NotConsumed);
     }
 }

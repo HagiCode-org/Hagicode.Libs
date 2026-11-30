@@ -16,18 +16,6 @@ public sealed class OpenCodeSkillPathsTests
         OpenCodeSkillPaths.Apply(new OpenCodeOptions { EnvironmentVariables = environment }).ShouldBeSameAs(environment);
     }
 
-    [Test]
-    public void Apply_for_an_attached_runtime_leaves_the_environment_alone()
-    {
-        var environment = new Dictionary<string, string?>();
-
-        OpenCodeSkillPaths.Apply(new OpenCodeOptions
-        {
-            BaseUrl = "http://127.0.0.1:4096",
-            SkillPaths = ["/skills/a"],
-            EnvironmentVariables = environment
-        }).ShouldBeSameAs(environment);
-    }
 
     [Test]
     public void Apply_builds_the_inline_configuration_with_absolute_distinct_paths()

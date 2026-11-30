@@ -50,8 +50,7 @@ public sealed partial class ProcessStartInfoLaunchSiteGuardTests
         foreach (var relativePath in new[]
                  {
                      "Codex/Vendored/Execution/CodexExec.cs",
-                     "Codex/AppServer/CodexAppServerProcess.cs",
-                     "OpenCode/OpenCodeProcessLauncher.cs"
+                     "Codex/AppServer/CodexAppServerProcess.cs"
                  })
         {
             var source = File.ReadAllText(Path.Combine(root, relativePath));

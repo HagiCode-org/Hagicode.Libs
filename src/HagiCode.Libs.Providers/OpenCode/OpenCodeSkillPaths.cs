@@ -12,8 +12,8 @@ internal static class OpenCodeSkillPaths
     internal const string ConfigContentVariable = "OPENCODE_CONFIG_CONTENT";
 
     /// <summary>
-    /// Returns the environment of the runtime to launch: the configured variables, with the skill paths merged into the
-    /// inline configuration. Without skill paths, or for an attached runtime, the configured variables are returned as they are.
+    /// Returns the environment variables of the child process: the configured variables, with the skill paths merged into the
+    /// inline configuration. Without skill paths, the configured variables are returned as they are.
     /// </summary>
     /// <exception cref="InvalidOperationException">The existing inline configuration is not a JSON object with an array at <c>skills.paths</c>.</exception>
     internal static IReadOnlyDictionary<string, string?> Apply(OpenCodeOptions options)
@@ -25,7 +25,7 @@ internal static class OpenCodeSkillPaths
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        if (paths.Length == 0 || !string.IsNullOrWhiteSpace(options.BaseUrl))
+        if (paths.Length == 0)
         {
             return options.EnvironmentVariables;
         }

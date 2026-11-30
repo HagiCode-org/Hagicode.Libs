@@ -45,7 +45,7 @@ public sealed class ProviderWindowsNativePolicyTests
         sandbox.CreateFile("npm", "node_modules", "@opencode", "cli-windows-x64", "bin", "opencode.exe");
 
         var available = sandbox.WithPath(sandbox.Dir("npm"), () =>
-            new OpenCodeProvider(WindowsResolver()).IsAvailable);
+            new OpenCodeProvider(WindowsResolver(), new CliProcessManager()).IsAvailable);
 
         available.ShouldBeTrue();
     }

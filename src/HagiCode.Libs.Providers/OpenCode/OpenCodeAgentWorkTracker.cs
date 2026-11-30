@@ -7,12 +7,12 @@ namespace HagiCode.Libs.Providers.OpenCode;
 /// The agent work settings of one turn: where snapshots are delivered and how long the turn may be held open for running children.
 /// </summary>
 /// <param name="Emit">Receives each changed snapshot, in stream order, on the turn's reading thread. It must not block.</param>
-/// <param name="WaitTimeout">How long a held turn waits for its children. Positive, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
-/// <param name="SettleInterval">How long a held turn waits, once no child is active, for a follow-up turn of the prompted session. Zero or positive.</param>
+/// <param name="WaitTimeout">How long a held turn waits for its children after the prompt completed. Positive, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+/// <param name="SettleInterval">How long a turn with subagents waits, once none is active, for more updates. Zero or positive.</param>
 public sealed record OpenCodeAgentWorkTurn(Action<AgentWorkSnapshot> Emit, TimeSpan WaitTimeout, TimeSpan SettleInterval)
 {
     /// <summary>
-    /// Rejects timeouts the hold-open loop cannot use. <see cref="OpenCodeHttpClient.PromptAsync(string, OpenCodeSessionPromptRequest, OpenCodeTurnInteraction?, OpenCodeAgentWorkTurn?, CancellationToken)"/> calls it.
+    /// Rejects timeouts the hold-open loop cannot use. The provider calls it before any request is sent.
     /// </summary>
     public void Validate()
     {
@@ -40,9 +40,10 @@ public sealed record OpenCodeAgentWorkTurn(Action<AgentWorkSnapshot> Emit, TimeS
 }
 
 /// <summary>
-/// Tracks the child sessions of one prompted OpenCode session and builds the agent work snapshot of the run. A child is any session
-/// whose <c>parentID</c> chain leads to the prompted session. Other sessions on a shared server are ignored. Child text never enters
-/// the prompted session's transcript; the tracker only observes.
+/// Tracks the subagents of one prompted OpenCode session from ACP updates. A subagent is announced by a <c>subagent</c> tool call
+/// whose raw output names the child session. Later updates tagged with <c>opencode/child-session</c> metadata refresh the item.
+/// The child's result arrives as an untagged message on the prompted session after the prompt completed, and completes the item.
+/// Child updates never enter the prompted session's transcript; the tracker only observes.
 /// </summary>
 internal sealed class OpenCodeAgentWorkTracker
 {
@@ -55,29 +56,22 @@ internal sealed class OpenCodeAgentWorkTracker
     /// <summary>The longest summary kept, in characters, including the ellipsis.</summary>
     internal const int MaxSummaryLength = 4000;
 
-    private const string SessionCreatedEvent = "session.created";
-    private const string SessionTextEndedEvent = "session.text.ended";
-    private const string InboxEnqueuedEvent = "session.inbox.enqueued";
-    private const string ExecutionStartedEvent = "session.execution.started";
-    private const string ExecutionSucceededEvent = "session.execution.succeeded";
-    private const string ExecutionFailedEvent = "session.execution.failed";
-    private const string ExecutionInterruptedEvent = "session.execution.interrupted";
-    private const string ToolSuccessEvent = "session.tool.success";
-    private const string ToolFailedEvent = "session.tool.failed";
+    private const string SubagentToolName = "subagent";
 
+    private readonly object _gate = new();
     private readonly string _promptedSessionId;
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<string, ChildRecord> _children = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _unrelatedSessions = new(StringComparer.Ordinal);
     private readonly List<ChildRecord> _order = [];
     private string? _lastSignature;
     private long _sequence;
     private bool _holding;
+    private bool _promptCompleted;
 
     /// <summary>
     /// Creates a tracker for one turn of <paramref name="promptedSessionId"/>.
     /// </summary>
-    /// <param name="promptedSessionId">The session the turn prompts. Its children are the items.</param>
+    /// <param name="promptedSessionId">The session the turn prompts. Its subagents are the items.</param>
     /// <param name="timeProvider">The clock for start and end times, or <see langword="null"/> for the system clock.</param>
     public OpenCodeAgentWorkTracker(string promptedSessionId, TimeProvider? timeProvider = null)
     {
@@ -87,198 +81,245 @@ internal sealed class OpenCodeAgentWorkTracker
     }
 
     /// <summary>
-    /// Whether a tracked child is still starting or running.
+    /// Whether a tracked subagent is still starting or running.
     /// </summary>
-    public bool HasActiveWork => _order.Exists(static record => AgentWorkStatuses.IsActive(record.Status));
+    public bool HasActiveWork
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _order.Exists(static record => AgentWorkStatuses.IsActive(record.Status));
+            }
+        }
+    }
 
     /// <summary>
-    /// Observes one event of the event stream. Events of sessions that are not tracked change nothing.
+    /// Whether the turn has announced at least one subagent.
     /// </summary>
-    public void Observe(OpenCodeEventEnvelope envelope)
+    public bool HasChildren
     {
-        ArgumentNullException.ThrowIfNull(envelope);
+        get
+        {
+            lock (_gate)
+            {
+                return _order.Count > 0;
+            }
+        }
+    }
 
-        var sessionId = envelope.SessionId;
-        var eventType = envelope.EventType;
-        if (sessionId is null || eventType is null)
+    /// <summary>
+    /// Records that the prompt of the turn completed. From then on, an untagged agent message is the late result of a subagent.
+    /// </summary>
+    public void MarkPromptCompleted()
+    {
+        lock (_gate)
+        {
+            _promptCompleted = true;
+        }
+    }
+
+    /// <summary>
+    /// Observes one <c>session/update</c> of the prompted session. Updates that change no subagent change nothing.
+    /// </summary>
+    /// <param name="parameters">The <c>params</c> of the notification.</param>
+    /// <param name="update">The <c>update</c> object of the notification.</param>
+    public void ObserveUpdate(JsonElement parameters, JsonElement update)
+    {
+        if (update.ValueKind != JsonValueKind.Object)
         {
             return;
         }
 
-        if (string.Equals(sessionId, _promptedSessionId, StringComparison.Ordinal))
+        lock (_gate)
         {
-            if (string.Equals(eventType, InboxEnqueuedEvent, StringComparison.Ordinal))
+            if (OpenCodeAcpMessageMapper.TryGetChildSessionMeta(parameters, update, out var meta))
             {
-                ObserveInboxItem(envelope.Payload);
+                ObserveChildMetadata(meta);
+                return;
             }
 
-            return;
-        }
-
-        if (string.Equals(eventType, SessionCreatedEvent, StringComparison.Ordinal))
-        {
-            ObserveCreated(sessionId, envelope.Payload);
-            return;
-        }
-
-        if (!_children.TryGetValue(sessionId, out var child))
-        {
-            return;
-        }
-
-        switch (eventType)
-        {
-            case ExecutionStartedEvent:
-                ApplyStatus(child, AgentWorkStatuses.Running, null);
+            var kind = OpenCodeAcpMessageMapper.ReadString(update, "sessionUpdate");
+            if (kind is "tool_call" or "tool_call_update" && IsSubagentToolCall(update))
+            {
+                ObserveSubagentToolCall(update);
                 return;
+            }
 
-            case ExecutionSucceededEvent:
-                ApplyStatus(child, AgentWorkStatuses.Completed, child.LastText);
-                return;
-
-            case ExecutionFailedEvent:
-                ApplyStatus(child, AgentWorkStatuses.Failed, ReadFailureMessage(envelope.Payload));
-                return;
-
-            case ExecutionInterruptedEvent:
-                ApplyStatus(child, AgentWorkStatuses.Stopped, null);
-                return;
-
-            case SessionTextEndedEvent:
-                var text = ReadString(envelope.Payload, "text");
-                if (!string.IsNullOrWhiteSpace(text))
-                {
-                    child.LastText = text;
-                }
-
-                return;
-
-            case ToolSuccessEvent:
-            case ToolFailedEvent:
-                // A finished tool call counts whether it succeeded or failed.
-                child.ToolUses++;
-                return;
+            if (kind == "agent_message_chunk" && _promptCompleted)
+            {
+                CompleteActiveWithResult(OpenCodeAcpMessageMapper.ReadContentText(update));
+            }
         }
     }
 
     /// <summary>
     /// Returns the complete list of agent work when it differs from the list last returned, or <see langword="null"/> when nothing
-    /// changed. A turn that has observed no child returns <see langword="null"/>, so an empty list is never the first snapshot.
+    /// changed. A turn that has observed no subagent returns <see langword="null"/>, so an empty list is never the first snapshot.
     /// </summary>
     public AgentWorkSnapshot? TakeSnapshot()
     {
-        var items = BuildItems();
-        if (items.Count == 0 && _lastSignature is null)
+        lock (_gate)
         {
-            return null;
-        }
+            var items = BuildItems();
+            if (items.Count == 0 && _lastSignature is null)
+            {
+                return null;
+            }
 
-        var signature = JsonSerializer.Serialize(items, AgentWorkSnapshot.JsonOptions);
-        if (string.Equals(signature, _lastSignature, StringComparison.Ordinal))
-        {
-            return null;
-        }
+            var signature = JsonSerializer.Serialize(items, AgentWorkSnapshot.JsonOptions);
+            if (string.Equals(signature, _lastSignature, StringComparison.Ordinal))
+            {
+                return null;
+            }
 
-        _lastSignature = signature;
-        _sequence++;
-        return new AgentWorkSnapshot(_sequence, items);
+            _lastSignature = signature;
+            _sequence++;
+            return new AgentWorkSnapshot(_sequence, items);
+        }
     }
 
     /// <summary>
-    /// Marks the active children as blocking completion while the turn is held open for them.
+    /// Marks the active subagents as blocking completion while the turn is held open for them.
     /// </summary>
     public void HoldActive()
     {
-        _holding = true;
+        lock (_gate)
+        {
+            _holding = true;
+        }
     }
 
     /// <summary>
-    /// Ends the hold once no child is active. The items no longer block completion.
+    /// Ends the hold once no subagent is active. The items no longer block completion.
     /// </summary>
     public void ReleaseHold()
     {
-        _holding = false;
+        lock (_gate)
+        {
+            _holding = false;
+        }
     }
 
     /// <summary>
-    /// Stops every active child, because the turn ends before it finished. The hold ends with them.
+    /// Stops every active subagent, because the turn ends before it finished. The hold ends with them.
     /// </summary>
     public void StopActive()
     {
-        var now = _timeProvider.GetUtcNow();
-        foreach (var record in _order.Where(static record => AgentWorkStatuses.IsActive(record.Status)))
+        lock (_gate)
         {
-            record.Status = AgentWorkStatuses.Stopped;
-            record.EndedAt = now;
-        }
+            var now = _timeProvider.GetUtcNow();
+            foreach (var record in _order.Where(static record => AgentWorkStatuses.IsActive(record.Status)))
+            {
+                record.Status = AgentWorkStatuses.Stopped;
+                record.EndedAt = now;
+            }
 
-        _holding = false;
+            _holding = false;
+        }
     }
 
-    private void ObserveCreated(string childSessionId, JsonElement payload)
+    private static bool IsSubagentToolCall(JsonElement update)
     {
-        if (_children.ContainsKey(childSessionId) || _unrelatedSessions.Contains(childSessionId))
+        if (string.Equals(OpenCodeAcpMessageMapper.ReadString(update, "name"), SubagentToolName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(OpenCodeAcpMessageMapper.ReadString(update, "title"), SubagentToolName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return update.TryGetProperty("rawInput", out var rawInput) &&
+               rawInput.ValueKind == JsonValueKind.Object &&
+               rawInput.TryGetProperty("subagent_type", out _);
+    }
+
+    private void ObserveSubagentToolCall(JsonElement update)
+    {
+        var childSessionId = ReadChildSessionIdFromToolOutput(update);
+        if (childSessionId is null)
         {
             return;
         }
 
-        var parentSessionId = ReadParentSessionId(payload);
-        ChildRecord? parent = null;
-        if (parentSessionId is null
-            || (!string.Equals(parentSessionId, _promptedSessionId, StringComparison.Ordinal)
-                && !_children.TryGetValue(parentSessionId, out parent)))
+        if (!_children.TryGetValue(childSessionId, out var record))
         {
-            // The parent is neither the prompted session nor a tracked child, so the session is not part of this run.
-            _unrelatedSessions.Add(childSessionId);
+            record = new ChildRecord(childSessionId, _timeProvider.GetUtcNow())
+            {
+                Title = Truncate(ReadToolTitle(update), MaxTitleLength) ?? string.Empty,
+            };
+            _children[childSessionId] = record;
+            _order.Add(record);
+        }
+
+        switch (OpenCodeAcpMessageMapper.ReadString(update, "status"))
+        {
+            case "failed":
+                ApplyStatus(record, AgentWorkStatuses.Failed, ReadToolFailure(update));
+                break;
+            case "in_progress":
+            case "running":
+                ApplyStatus(record, AgentWorkStatuses.Running, null);
+                break;
+            default:
+                // The subagent tool returns at once. Its result reaches the prompted session later, so it does not complete the item.
+                ApplyStatus(record, AgentWorkStatuses.Running, null);
+                break;
+        }
+    }
+
+    private void ObserveChildMetadata(JsonElement meta)
+    {
+        var childSessionId = OpenCodeAcpMessageMapper.ReadString(meta, "id");
+        if (childSessionId is null)
+        {
             return;
         }
 
-        var record = new ChildRecord(childSessionId, _timeProvider.GetUtcNow())
+        if (!_children.TryGetValue(childSessionId, out var record))
         {
-            Title = Truncate(ReadTitle(payload), MaxTitleLength) ?? string.Empty,
-            // A deeper child is listed under the top-level child, because the display shows one level below the main agent.
-            ParentSessionId = parent is null ? null : parent.ParentSessionId ?? parent.SessionId,
-        };
-        _children[childSessionId] = record;
-        _order.Add(record);
+            // A child the subagent tool call did not announce is created from its metadata, and the run does not fail.
+            record = new ChildRecord(childSessionId, _timeProvider.GetUtcNow())
+            {
+                Title = Truncate(OpenCodeAcpMessageMapper.ReadString(meta, "title"), MaxTitleLength) ?? string.Empty,
+                ParentSessionId = ResolveParentChild(OpenCodeAcpMessageMapper.ReadString(meta, "parentID")),
+            };
+            _children[childSessionId] = record;
+            _order.Add(record);
+        }
+        else
+        {
+            var title = Truncate(OpenCodeAcpMessageMapper.ReadString(meta, "title"), MaxTitleLength);
+            if (!string.IsNullOrEmpty(title))
+            {
+                record.Title = title;
+            }
+        }
+
+        ApplyStatus(record, AgentWorkStatuses.Running, null);
     }
 
     /// <summary>
-    /// Reads the completion notice of a child: an inbox item of type <c>synthetic</c> whose metadata names the child and its state.
-    /// A notice only updates a child that was already observed; it never creates one, and a shell notice is not a child.
+    /// Completes every active subagent with the late result of the prompted session. A terminal status is not changed.
     /// </summary>
-    private void ObserveInboxItem(JsonElement payload)
+    private void CompleteActiveWithResult(string? resultText)
     {
-        if (!TryGetObject(payload, "item", out var item)
-            || ReadString(item, "type") != "synthetic"
-            || !TryGetObject(item, "payload", out var body)
-            || !TryGetObject(body, "metadata", out var metadata)
-            || ReadString(metadata, "source") != "subagent")
+        var active = _order.Where(static record => AgentWorkStatuses.IsActive(record.Status)).ToArray();
+        foreach (var record in active)
         {
-            return;
+            ApplyStatus(record, AgentWorkStatuses.Completed, resultText);
         }
-
-        var childId = ReadString(metadata, "childID");
-        if (childId is null || !_children.TryGetValue(childId, out var child))
-        {
-            return;
-        }
-
-        ApplyStatus(child, MapSyntheticState(ReadString(metadata, "state")), null);
     }
 
-    private static bool TryGetObject(JsonElement element, string propertyName, out JsonElement value)
+    private string? ResolveParentChild(string? parentSessionId)
     {
-        value = default;
-        if (element.ValueKind != JsonValueKind.Object
-            || !element.TryGetProperty(propertyName, out var property)
-            || property.ValueKind != JsonValueKind.Object)
+        if (parentSessionId is null || string.Equals(parentSessionId, _promptedSessionId, StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
 
-        value = property;
-        return true;
+        // A deeper child is listed under the top-level child, because the display shows one level below the main agent.
+        return _children.TryGetValue(parentSessionId, out var parent)
+            ? parent.ParentSessionId ?? parent.SessionId
+            : null;
     }
 
     private void ApplyStatus(ChildRecord record, string status, string? summary)
@@ -343,14 +384,45 @@ internal sealed class OpenCodeAgentWorkTracker
 
     private static AgentWorkUsage? BuildUsage(ChildRecord record)
     {
-        // Only what OpenCode reported is kept: a tool count when a tool finished, and the duration once the child ended.
-        var toolUses = record.ToolUses > 0 ? record.ToolUses : (int?)null;
+        // Only the duration is known for a child: OpenCode reports no per-child usage or tool count.
         long? durationMs = record.EndedAt is { } endedAt
             ? (long)(endedAt - record.StartedAt).TotalMilliseconds
             : null;
-        return toolUses is null && durationMs is null
+        return durationMs is null
             ? null
-            : new AgentWorkUsage(TotalTokens: null, ToolUses: toolUses, DurationMs: durationMs);
+            : new AgentWorkUsage(TotalTokens: null, ToolUses: null, DurationMs: durationMs);
+    }
+
+    private static string? ReadChildSessionIdFromToolOutput(JsonElement update)
+    {
+        if (update.TryGetProperty("rawOutput", out var rawOutput) &&
+            rawOutput.ValueKind == JsonValueKind.Object &&
+            rawOutput.TryGetProperty("metadata", out var metadata) &&
+            metadata.ValueKind == JsonValueKind.Object)
+        {
+            return OpenCodeAcpMessageMapper.ReadString(metadata, "sessionID");
+        }
+
+        return null;
+    }
+
+    private static string? ReadToolTitle(JsonElement update)
+    {
+        if (update.TryGetProperty("rawInput", out var rawInput) &&
+            rawInput.ValueKind == JsonValueKind.Object &&
+            OpenCodeAcpMessageMapper.ReadString(rawInput, "description") is { Length: > 0 } description)
+        {
+            return description;
+        }
+
+        return OpenCodeAcpMessageMapper.ReadString(update, "title") ?? SubagentToolName;
+    }
+
+    private static string? ReadToolFailure(JsonElement update)
+    {
+        return update.TryGetProperty("rawOutput", out var rawOutput) && rawOutput.ValueKind == JsonValueKind.String
+            ? rawOutput.GetString()
+            : null;
     }
 
     private static bool IsFinished(string status)
@@ -360,22 +432,6 @@ internal sealed class OpenCodeAgentWorkTracker
 
     private static string PrefixId(string sessionId) => $"{ProviderKey}:{sessionId}";
 
-    /// <summary>
-    /// Maps the state word of a completion notice to a status. Only the known words map to a finished state. Any other word, such as the
-    /// <c>cancelled</c> OpenCode sends for an interrupted child, is stopped, because showing a wrong "completed" is worse than a
-    /// conservative "stopped".
-    /// </summary>
-    private static string MapSyntheticState(string? state)
-    {
-        return state?.Trim().ToLowerInvariant() switch
-        {
-            "running" or "started" => AgentWorkStatuses.Running,
-            "completed" or "succeeded" => AgentWorkStatuses.Completed,
-            "failed" or "errored" => AgentWorkStatuses.Failed,
-            _ => AgentWorkStatuses.Stopped,
-        };
-    }
-
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))
@@ -384,36 +440,6 @@ internal sealed class OpenCodeAgentWorkTracker
         }
 
         return value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
-    }
-
-    /// <summary>
-    /// The parent of a created session (<c>parentID</c>). Null for a session that has none.
-    /// </summary>
-    private static string? ReadParentSessionId(JsonElement payload) => ReadString(payload, "parentID");
-
-    /// <summary>
-    /// The task description the parent gave the child (the child session's <c>title</c>), or the agent name when OpenCode sent no title.
-    /// </summary>
-    private static string? ReadTitle(JsonElement payload) => ReadString(payload, "title") ?? ReadString(payload, "agent");
-
-    /// <summary>
-    /// The message of a failed execution (<c>error.message</c>), or null when OpenCode sent none.
-    /// </summary>
-    private static string? ReadFailureMessage(JsonElement payload)
-    {
-        return payload.ValueKind == JsonValueKind.Object
-               && payload.TryGetProperty("error", out var error)
-            ? ReadString(error, "message")
-            : null;
-    }
-
-    private static string? ReadString(JsonElement element, string propertyName)
-    {
-        return element.ValueKind == JsonValueKind.Object
-               && element.TryGetProperty(propertyName, out var property)
-               && property.ValueKind == JsonValueKind.String
-            ? property.GetString()
-            : null;
     }
 
     private sealed class ChildRecord(string sessionId, DateTimeOffset startedAt)
@@ -426,14 +452,10 @@ internal sealed class OpenCodeAgentWorkTracker
 
         public string Status { get; set; } = AgentWorkStatuses.Starting;
 
-        public string Title { get; init; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
 
         public DateTimeOffset? EndedAt { get; set; }
 
         public string? Summary { get; set; }
-
-        public string? LastText { get; set; }
-
-        public int ToolUses { get; set; }
     }
 }

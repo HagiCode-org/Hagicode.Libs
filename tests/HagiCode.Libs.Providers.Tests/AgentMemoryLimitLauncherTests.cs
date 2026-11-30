@@ -3,7 +3,6 @@ using HagiCode.Libs.Core.Discovery;
 using HagiCode.Libs.Core.Process;
 using HagiCode.Libs.Providers.Codex;
 using HagiCode.Libs.Providers.Codex.AppServer;
-using HagiCode.Libs.Providers.OpenCode;
 using ManagedCode.CodexSharpSDK.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -96,42 +95,7 @@ public sealed class AgentMemoryLimitLauncherTests
         startInfo.ArgumentList.ShouldBe(["app-server"]);
     }
 
-    [Test]
-    public void OpenCode_start_info_is_wrapped_and_keeps_its_working_directory_and_environment()
-    {
-        var workingDirectory = Path.Combine(Path.GetTempPath(), "opencode workspace");
-        var launcher = new OpenCodeProcessLauncher(new CliExecutableResolver(), static () => false, new FixedLimitProvider(4096), SupportedProbe());
 
-        var startInfo = launcher.CreateStartInfo(
-            "/opt/agents/opencode",
-            new OpenCodeStandaloneServerOptions
-            {
-                WorkingDirectory = workingDirectory,
-                EnvironmentVariables = new Dictionary<string, string?> { ["OPENCODE_CONFIG"] = "/etc/opencode.json", ["NODE_OPTIONS"] = "--enable-source-maps" }
-            },
-            new Dictionary<string, string?> { ["RUNTIME_VALUE"] = "from-runtime" },
-            port: 4096);
-
-        startInfo.FileName.ShouldBe(SystemdRunPath);
-        startInfo.ArgumentList.ShouldBe([.. new CliResourceLimits(4096).SystemdRunArguments, "/opt/agents/opencode", "serve", "--hostname=127.0.0.1", "--port=4096"]);
-        startInfo.WorkingDirectory.ShouldBe(workingDirectory);
-        startInfo.Environment["OPENCODE_CONFIG"].ShouldBe("/etc/opencode.json");
-        startInfo.Environment["RUNTIME_VALUE"].ShouldBe("from-runtime");
-        startInfo.Environment["NODE_OPTIONS"].ShouldBe("--enable-source-maps --max-old-space-size=3072");
-        startInfo.RedirectStandardOutput.ShouldBeTrue();
-        startInfo.RedirectStandardError.ShouldBeTrue();
-    }
-
-    [Test]
-    public void OpenCode_start_info_stays_unwrapped_without_a_provider()
-    {
-        var launcher = new OpenCodeProcessLauncher(new CliExecutableResolver(), static () => false, resourceLimitProvider: null, SupportedProbe());
-
-        var startInfo = launcher.CreateStartInfo("/opt/agents/opencode", new OpenCodeStandaloneServerOptions(), new Dictionary<string, string?>(), port: 4096);
-
-        startInfo.FileName.ShouldBe("/opt/agents/opencode");
-        startInfo.ArgumentList.ShouldBe(["serve", "--hostname=127.0.0.1", "--port=4096"]);
-    }
 
     [Test]
     public void Codex_exec_start_info_with_a_cpu_only_limit_wraps_with_cpuquota_alone()
@@ -161,17 +125,6 @@ public sealed class AgentMemoryLimitLauncherTests
         startInfo.Environment.ContainsKey("NODE_OPTIONS").ShouldBeFalse();
     }
 
-    [Test]
-    public void OpenCode_start_info_with_a_cpu_only_limit_wraps_with_cpuquota_alone()
-    {
-        var launcher = new OpenCodeProcessLauncher(new CliExecutableResolver(), static () => false, new FixedLimitProvider(null, 200), SupportedProbe());
-
-        var startInfo = launcher.CreateStartInfo("/opt/agents/opencode", new OpenCodeStandaloneServerOptions(), new Dictionary<string, string?>(), port: 4096);
-
-        startInfo.FileName.ShouldBe(SystemdRunPath);
-        startInfo.ArgumentList.ShouldBe(["--user", "--scope", "--quiet", "-p", "CPUQuota=200%", "--", "/opt/agents/opencode", "serve", "--hostname=127.0.0.1", "--port=4096"]);
-        startInfo.Environment.ContainsKey("NODE_OPTIONS").ShouldBeFalse();
-    }
 
     [Test]
     public void A_cpu_only_limit_the_host_cannot_enforce_leaves_every_path_unwrapped()
@@ -185,13 +138,9 @@ public sealed class AgentMemoryLimitLauncherTests
             isWindows: false,
             new FixedLimitProvider(null, 200),
             unsupportedCpu);
-        var launcher = new OpenCodeProcessLauncher(new CliExecutableResolver(), static () => false, new FixedLimitProvider(null, 200), unsupportedCpu);
-        var openCode = launcher.CreateStartInfo("/opt/agents/opencode", new OpenCodeStandaloneServerOptions(), new Dictionary<string, string?>(), port: 4096);
 
         codex.FileName.ShouldBe("/opt/agents/codex");
         codex.ArgumentList.ShouldBe(["exec"]);
-        openCode.FileName.ShouldBe("/opt/agents/opencode");
-        openCode.ArgumentList.ShouldBe(["serve", "--hostname=127.0.0.1", "--port=4096"]);
     }
 
     [Test]
@@ -227,7 +176,6 @@ public sealed class AgentMemoryLimitLauncherTests
 
         serviceProvider.GetRequiredService<ICliResourceLimitProvider>().ShouldBeSameAs(hostProvider);
         serviceProvider.GetRequiredService<CodexProvider>().ResourceLimitProvider.ShouldBeSameAs(hostProvider);
-        serviceProvider.GetRequiredService<OpenCodeStandaloneServerHost>().ProcessLauncher.ResourceLimitProvider.ShouldBeSameAs(hostProvider);
 
         serviceProvider.GetRequiredService<CliProcessManager>().CreateStartInfo(new ProcessStartContext { ExecutablePath = "/bin/sh" });
         hostProvider.Calls.ShouldBe(1);

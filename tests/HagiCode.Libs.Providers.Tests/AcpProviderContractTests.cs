@@ -30,6 +30,7 @@ public sealed class AcpProviderContractTests
     {
         ["DeepAgentsProvider"] = "Own ACP harness (DeepAgents toolcall diagnostics); not one of the seven contract providers of this change.",
         ["DshProvider"] = "Has no shared ACP lifecycle test in its file; its ACP session client is covered by its own tests.",
+        ["OpenCodeProvider"] = "Runs `opencode acp` one process per execution. Its ACP lifecycle is covered by OpenCodeStdioScenarioTests against the scripted stdio fixture, which needs no shared fake harness.",
     };
 
     public static IEnumerable<TestCaseData> ProviderRows() =>

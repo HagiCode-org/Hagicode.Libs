@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HagiCode.Libs.Core.Acp;
 using HagiCode.Libs.Core.Transport;
 
 namespace HagiCode.Libs.Providers.OpenCode;
@@ -121,97 +122,85 @@ public sealed record OpenCodeUserInputRequest(
 public sealed record OpenCodeUserInputResponse(IReadOnlyDictionary<string, IReadOnlyList<string>> Answers);
 
 /// <summary>
-/// The question handling of one interactive turn, passed to <see cref="OpenCodeHttpClient.PromptAsync(string, OpenCodeSessionPromptRequest, OpenCodeTurnInteraction?, CancellationToken)"/>.
-/// </summary>
-/// <param name="Handler">
-/// Produces the answers for one question. It runs on a background task and receives a token that is cancelled when the question
-/// timeout passes, the turn ends, or the caller cancels. Returning <see langword="null"/>, timing out, or throwing declines the question.
-/// </param>
-/// <param name="QuestionTimeout">How long a question may stay unanswered. Positive, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
-/// <param name="OnQuestionAsked">Called once per question, on the turn's reading thread, before its handler starts. Optional.</param>
-public sealed record OpenCodeTurnInteraction(
-    Func<OpenCodeUserInputRequest, CancellationToken, Task<OpenCodeUserInputResponse?>> Handler,
-    TimeSpan QuestionTimeout,
-    Action<OpenCodeUserInputRequest>? OnQuestionAsked = null);
-
-/// <summary>
-/// The OpenCode question mapping: form detection, the form to question mapping by position, the answer encoding by field
-/// type, and the messages that decline a question.
+/// The OpenCode question mapping: form detection, the form to question mapping by position, and the answer encoding by field
+/// type.
 /// </summary>
 public static class OpenCodeUserInput
 {
     /// <summary>
-    /// The message the agent sees when the handler returns no answer, returns a failure, or the answer is refused.
-    /// </summary>
-    public const string DeclinedMessage = "The user declined to answer this question.";
-
-    /// <summary>
-    /// The message the agent sees when the question timeout passes before an answer arrives.
-    /// </summary>
-    public const string TimeoutMessage = "No answer arrived before the question timed out, so the question was closed.";
-
-    /// <summary>
-    /// The message the agent sees when the run has no user-input handler, so the user cannot be asked.
-    /// </summary>
-    public const string NoHandlerMessage = "The user cannot be asked questions in this run, so the question was closed without an answer.";
-
-    /// <summary>
-    /// The message the agent sees when the run ends (the turn completes, fails or is cancelled) while the question is pending.
-    /// </summary>
-    public const string TurnEndedMessage = "The run ended before the user answered this question.";
-
-    /// <summary>
-    /// Reads a question from an OpenCode form.
+    /// Reads the questions of an ACP <c>elicitation/create</c> form request. The form has one field per question, named <c>q0</c>,
+    /// <c>q1</c>, ... in the order they are asked. A single-choice field carries its options in <c>oneOf</c>; a multiple-choice field
+    /// is an <c>array</c> whose options are in <c>items.anyOf</c>. Each option has a <c>const</c> (the value sent back), a
+    /// <c>title</c> and a <c>description</c>. Fields named <c>q&lt;N&gt;_custom</c> are the free-text fields and are not questions.
     /// </summary>
     /// <returns>
-    /// <see langword="false" /> when the form is not of kind <see cref="OpenCodeFormKinds.Question" />, or it has no field, or a field has
-    /// neither a question text nor a header. An unreadable question form is declined rather than left pending.
+    /// <see langword="false" /> when the form has no question field, or a question has neither a text nor a title. An unreadable
+    /// question is declined rather than left pending.
     /// </returns>
-    public static bool TryCreateRequest(OpenCodeFormInfo form, out OpenCodeUserInputRequest request)
+    public static bool TryCreateRequest(AcpElicitationRequest elicitation, out OpenCodeUserInputRequest request)
     {
-        ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(elicitation);
         request = null!;
-        if (!string.Equals(form.Kind, OpenCodeFormKinds.Question, StringComparison.Ordinal) || form.Fields.Count == 0)
+        var schema = elicitation.RequestedSchema;
+        if (schema.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !schema.TryGetProperty("properties", out var properties) ||
+            properties.ValueKind != System.Text.Json.JsonValueKind.Object)
         {
             return false;
         }
 
-        var questions = new List<OpenCodeUserQuestion>(form.Fields.Count);
-        foreach (var field in form.Fields)
+        var questions = new List<OpenCodeUserQuestion>();
+        foreach (var property in properties.EnumerateObject())
         {
-            var text = FirstNonEmpty(field.Description, field.Title);
+            if (!IsQuestionFieldName(property.Name))
+            {
+                continue;
+            }
+
+            var field = property.Value;
+            var title = ReadOptionalString(field, "title");
+            var text = FirstNonEmpty(ReadOptionalString(field, "description"), title);
             if (text is null)
             {
                 return false;
             }
 
-            var options = field.Options
+            var multiSelect = string.Equals(ReadOptionalString(field, "type"), "array", StringComparison.Ordinal);
+            var optionSource = multiSelect
+                ? ReadOptionArray(field, "items", "anyOf")
+                : ReadOptionArray(field, null, "oneOf");
+            var options = optionSource
                 .Select(static option => new OpenCodeUserQuestionOption(
-                    FirstNonEmpty(option.Label, option.Value) ?? string.Empty,
-                    option.Description ?? string.Empty))
+                    FirstNonEmpty(ReadOptionalString(option, "const"), ReadOptionalString(option, "title")) ?? string.Empty,
+                    ReadOptionalString(option, "description") ?? string.Empty))
                 .ToArray();
-            questions.Add(new OpenCodeUserQuestion(
-                text,
-                field.Title ?? string.Empty,
-                string.Equals(field.Type, "multiselect", StringComparison.Ordinal),
-                options));
+            questions.Add(new OpenCodeUserQuestion(text, title ?? string.Empty, multiSelect, options));
         }
 
-        request = new OpenCodeUserInputRequest(form.Id, form.SessionId ?? string.Empty, form.Metadata?.Tool?.Id, questions);
+        if (questions.Count == 0)
+        {
+            return false;
+        }
+
+        request = new OpenCodeUserInputRequest(
+            elicitation.RequestId,
+            elicitation.SessionId ?? string.Empty,
+            elicitation.ToolCallId,
+            questions);
         return true;
     }
 
     /// <summary>
-    /// Builds the reply body for a question form: one entry per answered question, keyed <c>q{index}</c> by its position. A
-    /// <c>multiselect</c> question takes a list of strings; a single-choice question takes one string, with several values joined
-    /// by <c>", "</c>. An unanswered question has no entry, so OpenCode reports it as unanswered.
+    /// Builds the content of an accepted answer to a question form. A value that is one of the offered labels goes into the
+    /// question's field (<c>q{index}</c>): a single string for a single choice, a list for a multiple choice. Any other value goes
+    /// into the question's free-text field (<c>q{index}_custom</c>), joined by <c>", "</c>. A question without an answer has no entry.
     /// </summary>
-    internal static IReadOnlyDictionary<string, object> CreateFormAnswer(OpenCodeUserInputRequest request, OpenCodeUserInputResponse response)
+    internal static IReadOnlyDictionary<string, object?> CreateElicitationContent(OpenCodeUserInputRequest request, OpenCodeUserInputResponse response)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(response);
 
-        var answer = new Dictionary<string, object>(StringComparer.Ordinal);
+        var content = new Dictionary<string, object?>(StringComparer.Ordinal);
         for (var index = 0; index < request.Questions.Count; index++)
         {
             var question = request.Questions[index];
@@ -228,12 +217,60 @@ public static class OpenCodeUserInput
                 continue;
             }
 
-            answer[FieldKey(index)] = question.MultiSelect
-                ? cleaned.ToList()
-                : string.Join(", ", cleaned);
+            var labels = new HashSet<string>(question.Options.Select(static option => option.Label), StringComparer.Ordinal);
+            var chosen = cleaned.Where(labels.Contains).ToArray();
+            var custom = cleaned.Where(value => !labels.Contains(value)).ToArray();
+
+            if (chosen.Length > 0)
+            {
+                content[FieldKey(index)] = question.MultiSelect ? chosen.ToList() : chosen[0];
+            }
+
+            if (custom.Length > 0)
+            {
+                content[FieldKey(index) + "_custom"] = string.Join(", ", custom);
+            }
         }
 
-        return answer;
+        return content;
+    }
+
+    private static bool IsQuestionFieldName(string name)
+    {
+        return name.Length > 1 &&
+               name[0] == 'q' &&
+               name.Skip(1).All(static character => character is >= '0' and <= '9');
+    }
+
+    private static IEnumerable<System.Text.Json.JsonElement> ReadOptionArray(
+        System.Text.Json.JsonElement field,
+        string? container,
+        string arrayName)
+    {
+        var holder = field;
+        if (container is not null)
+        {
+            if (!field.TryGetProperty(container, out holder) || holder.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return [];
+            }
+        }
+
+        if (!holder.TryGetProperty(arrayName, out var array) || array.ValueKind != System.Text.Json.JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return array.EnumerateArray().Where(static option => option.ValueKind == System.Text.Json.JsonValueKind.Object).ToArray();
+    }
+
+    private static string? ReadOptionalString(System.Text.Json.JsonElement element, string propertyName)
+    {
+        return element.ValueKind == System.Text.Json.JsonValueKind.Object &&
+               element.TryGetProperty(propertyName, out var property) &&
+               property.ValueKind == System.Text.Json.JsonValueKind.String
+            ? property.GetString()
+            : null;
     }
 
     /// <summary>
