@@ -245,18 +245,16 @@ Only a command-script launch is affected by the rules above. These arguments wer
 
 ## Lane status
 
-The workflow `agent-cli-discovery-integration.yml` runs 14 lanes. A lane is blocking only after it passes on every operating system it targets, and this table is updated in the same change as the workflow.
+The workflow `agent-cli-discovery-integration.yml` runs 9 lanes (ubuntu and windows; macOS lanes were removed from CI). A lane is blocking only after it passes on every operating system it targets, and this table is updated in the same change as the workflow.
 
 | Lane | OS | Install strategy | Expected kind | Off-PATH step | Status | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| claude-npm | ubuntu, macos, windows | `npm` | `Npm` | no (npm bin is on PATH) | Blocking | Existing npm route, pinned |
+| claude-npm | ubuntu, windows | `npm` | `Npm` | no (npm bin is on PATH) | Blocking | Existing npm route, pinned |
 | claude-native | ubuntu | `native` | `NativeInstaller` | yes (`~/.local/bin`) | Non-blocking | Contract CONFIRMED by docs; not yet green on a runner |
-| claude-native | macos | `native` | `NativeInstaller` | yes (`~/.local/bin`) | Non-blocking | Contract CONFIRMED by docs; not yet green on a runner |
 | claude-native | windows | `native` | `NativeInstaller` | yes (`%USERPROFILE%\.local\bin`) | Non-blocking | Launcher directory PARTIAL |
-| claude-homebrew | macos | `homebrew` | `Homebrew` | yes (`/opt/homebrew/bin`) | Non-blocking | No documented pin; Intel prefix UNCONFIRMED |
 | claude-winget | windows | `winget` | `WinGet` | yes (`%LOCALAPPDATA%\Microsoft\WinGet\Links`) | Non-blocking | Links directory UNCONFIRMED |
-| copilot-npm | ubuntu, macos, windows | `npm` | `Npm` | no | Blocking | Existing npm route, pinned |
-| codex-npm | ubuntu, macos, windows | `npm` | `Npm` | no | Blocking | Existing npm route, pinned |
+| copilot-npm | ubuntu, windows | `npm` | `Npm` | no | Blocking | Existing npm route, pinned |
+| codex-npm | ubuntu, windows | `npm` | `Npm` | no | Blocking | Existing npm route, pinned |
 
 Why the npm lanes have no off-PATH step: the npm strategy declares no well-known directory on Unix, so `--without-install-dir-on-path` would have nothing to prove. On Windows the npm strategy directory is `%APPDATA%\npm`, which hosted runners already have on `PATH`; the off-PATH check is not part of these lanes.
 

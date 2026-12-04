@@ -38,7 +38,7 @@ Dedicated scenarios run 2 warm-up and 7 measured iterations on the generated rep
 | `write-path` | stage, unstage, stage all, unstage all, commit, push, pull, rebase (success) |
 | `clone` | ensure-clone of the generated repository into a fresh target |
 
-The workflow `.github/workflows/git-cross-platform.yml` runs the full profile on `linux-x64`, `windows-x64`, `osx-x64` and `osx-arm64`, uploads each runner's files even when tests fail, and writes the comparison table to the job summary. Durations are informational only.
+The workflow `.github/workflows/git-cross-platform.yml` runs the full profile on `linux-x64` and `windows-x64` (macOS is not run in CI), uploads each runner's files even when tests fail, and writes the comparison table to the job summary. Durations are informational only.
 
 ## Baseline (pre-swap backend)
 
