@@ -1,0 +1,39 @@
+name: Release Publish (scheduled)
+
+# Publishes the newest draft release every day at 00:00 Asia/Shanghai (16:00 UTC).
+# Drafts are created by release-draft-action.yml; this workflow only flips the newest one to published.
+# It uses the default GITHUB_TOKEN, so the publish (and the tag it creates) does NOT trigger other
+# workflows such as nuget-publish.yml. Use a PAT or GitHub App token instead if that is needed.
+
+on:
+  schedule:
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish-scheduled
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the newest draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          draft="$(gh release list --limit 100 --json tagName,isDraft,createdAt \
+            --jq '[.[] | select(.isDraft)] | sort_by(.createdAt) | reverse | .[0].tagName // empty')"
+          if [ -z "$draft" ]; then
+            echo "No draft release to publish."
+            exit 0
+          fi
+          echo "Publishing draft release: $draft"
+          gh release edit "$draft" --draft=false
