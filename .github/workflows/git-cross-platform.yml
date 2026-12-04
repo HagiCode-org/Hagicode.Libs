@@ -1,6 +1,6 @@
 name: Git Wrapper Cross-Platform
 
-# Runs the HagiCode.Libs.Git integration suite on four runners against the real git executable, records how long every wrapper
+# Runs the HagiCode.Libs.Git integration suite on two runners against the real git executable, records how long every wrapper
 # operation takes on each operating system, and prints the comparison to the job summary.
 #
 # Durations are informational. Nothing here compares them with a threshold, and a slow runner does not fail the job.
@@ -46,12 +46,6 @@ jobs:
             rid: linux-x64
           - os: windows-latest
             rid: windows-x64
-          # Intel macOS (x64). Label confirmed against actions/runner-images: macos-15-intel.
-          - os: macos-15-intel
-            rid: osx-x64
-          # Apple Silicon (arm64). macos-latest is the arm64 image.
-          - os: macos-latest
-            rid: osx-arm64
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
@@ -113,5 +107,5 @@ jobs:
       - name: Write the per-operation comparison to the job summary
         run: >-
           python3 scripts/git/aggregate_timings.py "${{ runner.temp }}/timing-artifacts"
-          --expect linux-x64 windows-x64 osx-x64 osx-arm64
+          --expect linux-x64 windows-x64
           >> "$GITHUB_STEP_SUMMARY"

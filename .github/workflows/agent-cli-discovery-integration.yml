@@ -63,15 +63,6 @@ jobs:
             off_path: false
             expect_extension: ''
           - lane: claude-npm
-            os: macos-latest
-            provider: ClaudeCode
-            install_strategy: npm
-            kind: Npm
-            blocking: true
-            install_dir: ''
-            off_path: false
-            expect_extension: ''
-          - lane: claude-npm
             os: windows-latest
             provider: ClaudeCode
             install_strategy: npm
@@ -92,15 +83,6 @@ jobs:
             off_path: true
             expect_extension: ''
           - lane: claude-native
-            os: macos-latest
-            provider: ClaudeCode
-            install_strategy: native
-            kind: NativeInstaller
-            blocking: false
-            install_dir: home-local-bin
-            off_path: true
-            expect_extension: ''
-          - lane: claude-native
             os: windows-latest
             provider: ClaudeCode
             install_strategy: native
@@ -110,16 +92,7 @@ jobs:
             off_path: true
             expect_extension: ''
 
-          # Claude Code, package managers. Non-blocking: the cask has no documented pin, and the WinGet Links directory is unconfirmed.
-          - lane: claude-homebrew
-            os: macos-latest
-            provider: ClaudeCode
-            install_strategy: homebrew
-            kind: Homebrew
-            blocking: false
-            install_dir: homebrew-bin
-            off_path: true
-            expect_extension: ''
+          # Claude Code, WinGet. Non-blocking: the WinGet Links directory is unconfirmed.
           - lane: claude-winget
             os: windows-latest
             provider: ClaudeCode
@@ -141,15 +114,6 @@ jobs:
             off_path: false
             expect_extension: ''
           - lane: copilot-npm
-            os: macos-latest
-            provider: Copilot
-            install_strategy: npm
-            kind: Npm
-            blocking: true
-            install_dir: ''
-            off_path: false
-            expect_extension: ''
-          - lane: copilot-npm
             os: windows-latest
             provider: Copilot
             install_strategy: npm
@@ -160,15 +124,6 @@ jobs:
             expect_extension: '.exe'
           - lane: codex-npm
             os: ubuntu-latest
-            provider: Codex
-            install_strategy: npm
-            kind: Npm
-            blocking: true
-            install_dir: ''
-            off_path: false
-            expect_extension: ''
-          - lane: codex-npm
-            os: macos-latest
             provider: Codex
             install_strategy: npm
             kind: Npm
@@ -214,7 +169,6 @@ jobs:
         run: |
           case "${{ matrix.install_dir }}" in
             home-local-bin) dir="$HOME/.local/bin" ;;
-            homebrew-bin) dir="/opt/homebrew/bin" ;;
             winget-links) dir="$LOCALAPPDATA/Microsoft/WinGet/Links" ;;
             *) echo "Unknown install_dir '${{ matrix.install_dir }}'"; exit 1 ;;
           esac

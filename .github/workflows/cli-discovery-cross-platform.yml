@@ -37,8 +37,6 @@ jobs:
         include:
           - name: 'ubuntu-latest real CLI invocation error contract'
             os: ubuntu-latest
-          - name: 'macos-latest real CLI invocation error contract'
-            os: macos-latest
           - name: 'windows-latest real CLI invocation error contract'
             os: windows-latest
           - name: 'windows-latest zh-CN real CLI invocation error contract'

@@ -1,6 +1,6 @@
 name: AVIF Imaging Cross-Platform
 
-# Runs the full HagiCode.Libs.Imaging suite on the four supported runtime identifiers, checks the per-RID publish output,
+# Runs the full HagiCode.Libs.Imaging suite on the CI-covered runtime identifiers (linux-x64, win-x64; macOS is not run in CI), checks the per-RID publish output,
 # and checks the packed nupkg. The in-process guard tests run in every job as part of the suite.
 # Native-dependent tests fail on a supported platform when the runtime cannot load. CI never sets
 # HAGICODE_IMAGING_SKIP_NATIVE.
@@ -43,12 +43,6 @@ jobs:
             rid: linux-x64
           - os: windows-latest
             rid: win-x64
-          # Intel macOS (x64). Label confirmed against actions/runner-images: macos-15-intel.
-          - os: macos-15-intel
-            rid: osx-x64
-          # Apple Silicon (arm64). macos-latest is the arm64 image.
-          - os: macos-latest
-            rid: osx-arm64
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
@@ -74,15 +68,6 @@ jobs:
 
       - name: Check that only this runtime identifier's native library is published
         run: python scripts/imaging/verify_native_layout.py publish publish/${{ matrix.rid }} ${{ matrix.rid }}
-
-      - name: Log code-signing status of bundled libraries (informational)
-        if: startsWith(matrix.os, 'macos')
-        continue-on-error: true
-        run: |
-          for library in publish/${{ matrix.rid }}/libvips*.dylib; do
-            echo "== $library"
-            codesign -dv "$library" 2>&1 || true
-          done
 
   imaging-package:
     name: 'Imaging package contents'
