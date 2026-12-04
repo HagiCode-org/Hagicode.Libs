@@ -6,9 +6,17 @@ on:
       - main
     tags:
       - "v*.*.*"
+  # Manual / scripted stable publish of an existing tag. Tags created by GITHUB_TOKEN (for example by
+  # release-publish-scheduled.yml) do not fire the tag push above, so that workflow dispatches this one.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag to publish, vX.Y.Z
+        required: true
+        type: string
 
 concurrency:
-  group: nuget-publish-${{ github.ref }}
+  group: nuget-publish-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
@@ -35,17 +44,20 @@ jobs:
       - name: Resolve publish context
         id: publish_context
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
 
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Expected stable tags to match vX.Y.Z, got ${GITHUB_REF_NAME}."
+          if [[ -n "${INPUT_TAG}" || "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            release_tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+            if [[ ! "${release_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Expected stable tags to match vX.Y.Z, got ${release_tag}."
               exit 1
             fi
 
             publish_mode="stable"
-            package_version="${GITHUB_REF_NAME#v}"
+            package_version="${release_tag#v}"
             should_publish_release="true"
           elif [[ "${GITHUB_REF_TYPE}" == "branch" && "${GITHUB_REF_NAME}" == "main" ]]; then
             publish_mode="dev"
@@ -159,9 +171,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          if gh api "repos/${GH_REPO}/releases/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} is already published."
+            exit 0
+          fi
           draft="$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft)][0].tagName // empty')"
           if [ -n "$draft" ]; then
             gh release edit "$draft" --tag "$TAG" --title "$TAG" --draft=false
