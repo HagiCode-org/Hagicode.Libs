@@ -39,7 +39,7 @@ Tier markers, switch variables and filter expressions: `docs/testing-tiers.md`.
 - `tests/`: NUnit coverage for each project; shared test settings, packages and global usings are in `tests/Directory.Build.props`
 - `tests/HagiCode.Libs.Providers.Tests/Fixtures/`: recorded CLI fixtures (Pi, Omp, Codex app-server, Claude Code steering, tool calls); the OpenCode stdio scenarios use the scripted `tools/HagiCode.Libs.OpenCode.StdioFixture` process; new fixture directories must be copied to the output in the `.csproj` (`CopyToOutputDirectory`)
 - `docs/`: guides beyond the backend integration ones above: `testing-tiers.md`, `agent-cli-discovery-guide.md`, `skills-online-api-reference.md`, `dsh-acp-capability-probe.md`, `antigravity-feature-matrix.md`
-- `.github/workflows/`: NuGet publish (`nuget-publish.yml`; runs on pushes to `main` and `v*.*.*` tags), release draft, and cross-platform/integration lanes for Git, AVIF imaging, CLI discovery and online API; `scripts/git/` (timing aggregation) and `scripts/imaging/` (native layout check) support the Git and Imaging lanes
+- `.github/workflows/`: NuGet publish (`nuget-publish.yml`; runs on pushes to `main` and `v*.*.*` tags), release draft, the daily scheduled release publish (`release-publish-scheduled.yml`, which dispatches the NuGet publish), and cross-platform/integration lanes for Git, AVIF imaging, CLI discovery and online API; `scripts/git/` (timing aggregation) and `scripts/imaging/` (native layout check) support the Git and Imaging lanes
 
 ## Agent Guidelines
 

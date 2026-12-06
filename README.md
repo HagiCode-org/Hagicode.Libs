@@ -16,6 +16,8 @@
 - `src/HagiCode.Libs.Skills` - skills-oriented infrastructure. Its first shipped capability is a typed online API client for search, well-known discovery, audit, telemetry, and GitHub metadata/tree requests.
 - `src/HagiCode.Libs.Imaging` - in-process AVIF conversion (PNG, JPEG, WebP and GIF first frame to AVIF) with bundled libvips native libraries. No `ffmpeg`, `avifenc` or other tool is used or looked up. Tests: `tests/HagiCode.Libs.Imaging.Tests`. Backend integration guide: `docs/avif-backend-integration-guide.md`.
 - `src/HagiCode.Libs.Git` - typed Git client (`IGitClient`) for repository discovery and state inspection. Backend integration guide: `docs/git-backend-integration-guide.md`.
+- `src/HagiCode.Libs.ConsoleTesting` - shared harness for the per-provider `src/HagiCode.Libs.<Provider>.Console` runner projects.
+- `src/HagiCode.Libs.CiSetup.Console` - installs and verifies the agent CLIs used by the CI discovery lanes.
 - `tests/*` - NUnit coverage for each project. Shared test settings, the NUnit and Shouldly packages and the global usings live in `tests/Directory.Build.props`; each test project lists only its own references.
 
 ## Getting started
