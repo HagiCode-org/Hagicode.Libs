@@ -209,6 +209,59 @@ public sealed class SkillFolderScannerTests
     }
 
     [Test]
+    public void Dependency_build_cache_and_version_control_folders_are_not_counted_against_the_limits()
+    {
+        using var folder = new TempSkillFolder();
+        folder.WriteSkill("with-deps");
+        folder.WriteSkill("plain");
+        foreach (var ignored in new[] { "node_modules", "scripts/node_modules", "__pycache__", ".venv", ".git", "dist", "build", "target", "bin", "obj", "coverage" })
+        {
+            for (var index = 0; index < SkillFolderLimits.MaxFilesPerSkill; index++)
+            {
+                folder.WriteFile($"with-deps/{ignored}/file-{index:0000}.txt", "x");
+            }
+        }
+
+        folder.WriteFile("with-deps/scripts/run.mjs", "export {};");
+        folder.WriteFile("plain/scripts/run.mjs", "export {};");
+
+        var result = Scanner.Scan(folder.Root);
+
+        var withDeps = result.Skills.Single(static skill => skill.Slug == "with-deps");
+        withDeps.IsLoadable.ShouldBeTrue();
+        withDeps.Problems.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Ignored_folders_do_not_change_the_fingerprint()
+    {
+        using var folder = new TempSkillFolder();
+        folder.WriteSkill("alpha");
+        var before = Scanner.Scan(folder.Root).Skills.Single().Fingerprint;
+
+        folder.WriteFile("alpha/node_modules/pkg/index.js", "module.exports = 1;");
+
+        var after = Scanner.Scan(folder.Root).Skills.Single().Fingerprint;
+        before.ShouldNotBeNull();
+        after.ShouldBe(before);
+    }
+
+    [Test]
+    public void A_folder_that_only_looks_like_an_ignored_name_is_still_counted()
+    {
+        using var folder = new TempSkillFolder();
+        folder.WriteSkill("crowded");
+        for (var index = 0; index < SkillFolderLimits.MaxFilesPerSkill; index++)
+        {
+            folder.WriteFile($"crowded/node_modules_backup/file-{index:0000}.txt", "x");
+        }
+
+        var skill = Scanner.Scan(folder.Root).Skills.Single();
+
+        skill.Problems.Select(static problem => problem.Code).ShouldBe([SkillProblemCodes.TooLarge]);
+    }
+
+    [Test]
     public void Skill_over_the_size_limit_is_too_large_and_one_at_the_limit_is_loadable()
     {
         using var folder = new TempSkillFolder();

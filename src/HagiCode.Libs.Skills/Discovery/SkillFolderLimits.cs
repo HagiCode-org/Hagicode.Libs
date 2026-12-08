@@ -15,6 +15,28 @@ public static class SkillFolderLimits
     /// <summary>The most skills returned for one scanned folder.</summary>
     public const int MaxSkillsPerFolder = 200;
 
+    /// <summary>
+    /// Folder names that are never part of a skill: installed dependencies, build output, caches and version-control data. A walk below a
+    /// skill does not enter them, so their files are neither counted against the limits nor included in the fingerprint.
+    /// Matched exactly and case-insensitively, at any depth.
+    /// </summary>
+    public static readonly IReadOnlyList<string> IgnoredFolderNames =
+    [
+        "node_modules",
+        "bower_components",
+        "__pycache__",
+        "site-packages",
+        "venv",
+        ".venv",
+        ".git",
+        "dist",
+        "build",
+        "target",
+        "bin",
+        "obj",
+        "coverage",
+    ];
+
     /// <summary>The pattern a skill slug must match in full.</summary>
     public const string SlugPattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
 }

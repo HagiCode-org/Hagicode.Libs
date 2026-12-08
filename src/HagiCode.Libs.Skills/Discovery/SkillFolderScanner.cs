@@ -21,6 +21,8 @@ public sealed class SkillFolderScanner : ISkillFolderScanner
         AttributesToSkip = FileAttributes.None,
     };
 
+    private static readonly HashSet<string> IgnoredFolderNames = new(SkillFolderLimits.IgnoredFolderNames, StringComparer.OrdinalIgnoreCase);
+
     private readonly SkillDocumentParser _parser = new();
 
     /// <inheritdoc />
@@ -207,6 +209,13 @@ public sealed class SkillFolderScanner : ISkillFolderScanner
             }
 
             var name = Path.GetFileName(entry);
+            if (IgnoredFolderNames.Contains(name) && Directory.Exists(entry))
+            {
+                // Dependencies, caches and version-control data are not skill content. Skipping them also avoids counting
+                // the same files again through the links a package manager leaves inside them.
+                continue;
+            }
+
             var relative = relativePrefix + name;
             string? realEntry = null;
             if (SkillPathResolver.IsLink(entry))
