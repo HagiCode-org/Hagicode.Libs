@@ -18,8 +18,8 @@ Records, for every `AgentCliFeatureCatalog` feature, what the Grok CLI (`grok`, 
 | `chat` | **supported** | Prompt "reply PONG" returned `PONG`, `stopReason: end_turn`. Text streams as `session/update` with `sessionUpdate: agent_message_chunk`. | pending |
 | `image` | **supported** | A 64x64 red PNG sent as an inline ACP block `{"type":"image","mimeType":"image/png","data":"<base64>"}`; the answer was `Red`. Grok writes the image into its own session folder under `~/.grok/sessions/` and reads it back with its `read_file` tool, which returns an image block. `promptCapabilities.image` is `true`. | pending |
 | `resume` | **supported** | Turn 1 stored a code word. The process was stopped, a new `grok agent stdio` started, `initialize` then `session/load {sessionId, cwd, mcpServers: []}` sent, and the next prompt recalled the word. `agentCapabilities.loadSession` is `true`; `sessionCapabilities` lists `list`, `resume` and `close`. | pending |
-| `ask_user_question` | **supported, needs a dedicated handler** | Grok sends a blocking agent-to-client **request** `_x.ai/ask_user_question` (not a `session/request_permission`, not plain text). Answered with the response shape below, the model continued with the chosen option. See "ask_user_question". | pending |
-| `steer` | **supported, as cancel-and-send** | A second `session/prompt` on a session with a running turn **cancels** the running one: the first prompt returned `stopReason: cancelled`, then the second ran and answered. On a short turn that finishes before the second prompt arrives, nothing is cancelled and the second simply runs after it. See "steer and cancel". | pending |
+| `ask_user_question` | **supported, needs a dedicated handler** | Grok sends a blocking agent-to-client **request** `_x.ai/ask_user_question` (not a `session/request_permission`, not plain text). Answered with the response shape below, the model continued with the chosen option. See "ask_user_question". | `GrokRealCliTests.Real_grok_asks_a_question_and_uses_the_chosen_label` (real); `GrokProviderTests.Ask_question_*` (hermetic) |
+| `steer` | **supported, timing-dependent** | A second `session/prompt` on a session with a running turn is sent as a follow-up. During streamed text the first prompt returns `stopReason: cancelled` and the second runs. During a tool call nothing is cancelled and the second prompt is queued after the first. The provider reports the last prompt's result and an outcome per steer. See "steer and cancel". | `GrokRealCliTests.Real_grok_takes_a_steer_during_streamed_text_and_reports_it_consumed` (real); `GrokProviderTests.Steer_*` (hermetic) |
 | `built_in_skills` | **supported, through a plugin directory** | `grok agent --plugin-dir <dir> stdio` loaded `<dir>/skills/<name>/SKILL.md` in an **untrusted** working directory; the model listed the skill by name and invoked it (`PROBE-OK`). No entry was written to `~/.grok/trusted_folders.toml`. See "Built-in skills". | pending |
 | `magpie` | **supported** | Gateway check and real turns through Magpie, see "Magpie". | pending |
 | `task_agent_family` | **supported once `built_in_skills` is declared** | Needs `grok` in `PresetTaskAgentFamilies` (hagicode-core). No CLI turn involved. | pending |
@@ -66,14 +66,24 @@ The response shapes, found by feeding Grok wrong ones and reading its deserialis
 | `{}` or a body without `outcome` | Rejected: `missing field outcome`. |
 | `outcome` other than `accepted`, `chat_about_this`, `skip_interview`, `cancelled` | Rejected: `unknown variant`. |
 
-Not yet probed: the value shape for `multiSelect: true`, and the exact meaning of `chat_about_this` and `skip_interview`. Grok has a timeout for the question (`[toolset.ask_user_question] timeout_secs`, `GROK_ASK_USER_QUESTION_TIMEOUT_SECS`, switch `timeout_enabled`); with the default, an unanswered question times out on its own. When a rejected response happens, the model retries once and then asks in plain text, so a wrong shape looks like a text question, not like an error.
+Probed on 2026-12-11 (grok 1.0.106, task 1.2), one process per variant, `multiSelect: true` sent by Grok:
+
+| Response `result` | Grok's reaction |
+| --- | --- |
+| `{"outcome":"accepted","answers":{"<question>":["Red","Blue"]}}` | Accepted; the model reported "You answered Red and Blue". An array of labels is the multi-select shape. |
+| `{"outcome":"accepted","answers":{"<question>":"Red, Blue"}}` | Accepted; the same answer was reported. A comma-joined string is also read. |
+| `{"outcome":"chat_about_this"}` | Accepted, no error. The model did not get an answer and asked the user to clarify in text, so the question stayed open. HagiCode never offers this outcome. |
+| `{"outcome":"skip_interview"}` | Accepted, no error. The model treated it as "no option selected". It behaves like `cancelled` for HagiCode. |
+
+Decision for the provider: multi-select answers are sent as an array of labels; `chat_about_this` is not offered; `skip_interview` is not offered and `cancelled` is used instead. Grok has a timeout for the question (`[toolset.ask_user_question] timeout_secs`, `GROK_ASK_USER_QUESTION_TIMEOUT_SECS`, switch `timeout_enabled`); with the default, an unanswered question times out on its own. When a rejected response happens, the model retries once and then asks in plain text, so a wrong shape looks like a text question, not like an error.
 
 ## steer and cancel
 
 - **Cancel:** the notification `session/cancel {sessionId}` ends the running prompt; the pending `session/prompt` returns `stopReason: cancelled`. This closes gap G2 of the Antigravity matrix for Grok, as long as the provider sends it.
 - **Steer:** there is no separate steer method. A second `session/prompt` while the first runs behaves as cancel-and-send: the first returns `cancelled` and the second runs to `end_turn`. The TUI documents the same behaviour for "send now"; its plain-Enter queueing is a TUI feature (`_x.ai/queue/changed` reports the queue) and was not used over ACP.
-- **Consequence for the provider:** a `cancelled` stop reason on the first prompt is **not** a user cancel when a steer was sent just before. The steer tracker must treat it as consumed, and the run must wait for the steered prompt before it reports completion. This is the same decision Antigravity's provider makes, with the difference that Grok really interrupts the first turn.
-- Not yet probed: a steer while Grok is in the middle of a tool call, and a steer sent after the first turn already ended.
+- **Consequence for the provider:** a `cancelled` stop reason on the first prompt is **not** a user cancel when a steer was sent just before. The steer tracker must treat it as consumed, and the run must wait for the steered prompt before it reports completion. This holds for a steer during streamed text, where Grok really interrupts the first turn.
+- **Steer during a tool call (probed 2026-12-11, task 1.2): it does not cancel.** A `bash` tool call (`sleep 8; echo TOOLDONE`) was running when a second `session/prompt` was sent at t=4.2 s. The first turn kept going: the tool completed at 12.4 s, the first prompt returned `stopReason: end_turn` at 14.4 s, and only then did the steered prompt run, returning `end_turn` at 16.4 s. Nothing was cancelled. The steer is **queued behind the running turn** in this case. The tracker must therefore handle both outcomes: a `cancelled` first result (text stream) and a normal `end_turn` first result that is followed by the steered result (tool call). It must not expect a `cancelled` in every case, and it must not report completion before the steered prompt has its own result.
+- **Steer after the first turn ended (probed, task 1.2):** the second prompt is an ordinary turn. Both return `end_turn`, and no stale cancel is produced. The counter must be cleared when a non-cancelled first result arrives.
 
 ## Built-in skills
 
@@ -87,7 +97,10 @@ What loads, with `grok inspect` (no model call) and a real turn as the check:
 | `grok --add-dir <dir>` | **Does not load** skills from `<dir>`. |
 | `[skills] paths` in `~/.grok/config.toml` | Documented, not probed: it edits the user's configuration. |
 
-Decision: use `--plugin-dir`, with a prepared folder per run, like Antigravity's `prepared_skill_dir`. The preset's `BuiltInSkillsReasonCode` is `prepared_plugin_dir` (already in `RecognizedBuiltInSkillsReasonCodes`). Not yet probed: several skills in one plugin, and a name clash with one of the user's own skills (a higher-priority location overrides a lower one by name).
+Decision: use `--plugin-dir`, with a prepared folder per run, like Antigravity's `prepared_skill_dir`. The preset's `BuiltInSkillsReasonCode` is `prepared_plugin_dir` (already in `RecognizedBuiltInSkillsReasonCodes`). Probed on 2026-12-11 (task 1.2):
+
+- **Several skills in one plugin:** `grok agent --plugin-dir <dir> stdio` with `skills/alpha-probe/SKILL.md` and `skills/beta-probe/SKILL.md` (plus `plugin.json`). Both were listed by name with their descriptions. Both load.
+- **Name clash with a user skill:** a plugin skill named `g-pro-driver`, the same name as the user's `~/.claude/skills/g-pro-driver`. Grok did **not** override by name. The model reported **two** skills called `g-pro-driver` (the user's path and the plugin path). A plugin therefore cannot silently replace a user skill, and a HagiCode-prepared plugin must use a name that does not clash, or accept the duplicate.
 
 ## Magpie
 
@@ -105,7 +118,18 @@ Core's rule: an executor is connected only when `magpie ls` lists a model for it
 - **G2 No `session/cancel`** is sent by Libs today; Grok honours it.
 - **G3 `_x.ai/ask_user_question` needs a handler** that answers with the shapes above, and must never answer it with `-32601`.
 - **G4 Health check blind spot:** `initialize` and `session/new` succeed for an account that cannot run a turn (403). Only a real prompt shows it. The provider's start-up probe should not be read as "the account works".
-- **G5 Grok reads the user's other agents' configuration.** In these probes it listed the 117 skills under `~/.claude` and attached the `magpie-memory` MCP server. A probe prompt that said "remember this" made it call `magpie-memory__memory_save`, and the probe harness had allowed the permission request. Runs must not auto-approve tools, and the user's memory servers are in reach of a Grok run unless isolated (`[compat.claude]` switches in `~/.grok/config.toml`, `--no-memory` for Grok's own cross-session memory; none of these was probed).
+- **G5 Grok reads the user's other agents' configuration.** In these probes it listed the 117 skills under `~/.claude` and attached the `magpie-memory` MCP server. A probe prompt that said "remember this" made it call `magpie-memory__memory_save`, and the probe harness had allowed the permission request. Runs must not auto-approve tools, and the user's memory servers are in reach of a Grok run unless isolated. Results of the isolation probe (task 1.3, 2026-12-11), each run with a reject-everything permission policy:
+
+| Mechanism | `~/.claude` skills listed | `magpie-memory` attached | MCP tools called |
+| --- | --- | --- | --- |
+| no flag (baseline) | yes (121 skills in `grok inspect`) | yes | `search_tool` ran and listed its tools; `use_tool` on `magpie-memory__memory_search` was **rejected** by permission, ending the turn `cancelled` |
+| `--no-memory` (global flag, before `agent`) | yes | yes | same as baseline |
+| `--disallowed-tools search_tool,use_tool` | yes | yes | not blocked: `search_tool` and `use_tool` still ran |
+| `--tools read_file,grep,list_dir` (allowlist) | yes | yes | not blocked: `search_tool` and `use_tool` still ran |
+| `GROK_CONFIG='{"compat":{"claude":{...}}}'` | yes | yes | no effect: `grok inspect` unchanged (121 skills, 1 MCP) |
+| **`HOME=<empty scratch dir>`** (with a copied `auth.json`) | **no** (0 skills from `inspect`; the run listed only the built-in `create-workflow`) | **no** (`mcpServers: []`) | **none** |
+
+Decision (D7, 2026-12-11, user): **no isolation.** A Grok run uses the user's real environment: the `~/.claude` skills and the user's MCP servers such as `magpie-memory` are visible to it, as the baseline row shows. The protection is the permission policy instead: a tool call is rejected unless the caller's decision channel chooses an allow option, and a rejection ends the turn as `cancelled`. The probes above are the evidence for that residual exposure. The `HOME`, `GROK_HOME` and `[compat.claude]` options are not used, so the run never writes `~/.grok` configuration and never passes `--trust`.
 - **G6 Persistent side effects of the CLI:** `--trust` and the first-run trust dialog write `~/.grok/trusted_folders.toml`; every session leaves a folder under `~/.grok/sessions/`. A real-CLI test must use a scratch working directory and clean both up.
 - **G7 Terminal-only account step:** the account's data setting is changed from the TUI (`/privacy`) and needs a person; a provider can only report the 403.
 
