@@ -11,6 +11,7 @@ using HagiCode.Libs.Providers.DeepAgents;
 using HagiCode.Libs.Providers.Antigravity;
 using HagiCode.Libs.Providers.Dsh;
 using HagiCode.Libs.Providers.Junie;
+using HagiCode.Libs.Providers.Grok;
 using HagiCode.Libs.Providers.Hermes;
 using HagiCode.Libs.Providers.Kimi;
 using HagiCode.Libs.Providers.Kiro;
@@ -73,6 +74,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<JunieProvider>();
         services.AddSingleton<HermesProvider>();
         services.AddSingleton<KimiProvider>();
+        services.AddSingleton<GrokProvider>();
         services.AddSingleton<KiroProvider>();
         services.AddSingleton<OpenCodeProvider>();
         services.AddSingleton<PiProvider>();
@@ -88,6 +90,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<JunieProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<HermesProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<KimiProvider>());
+        services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<GrokProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<KiroProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<OpenCodeProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<PiProvider>());
@@ -103,6 +106,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICliProvider<JunieOptions>>(serviceProvider => serviceProvider.GetRequiredService<JunieProvider>());
         services.AddSingleton<ICliProvider<HermesOptions>>(serviceProvider => serviceProvider.GetRequiredService<HermesProvider>());
         services.AddSingleton<ICliProvider<KimiOptions>>(serviceProvider => serviceProvider.GetRequiredService<KimiProvider>());
+        services.AddSingleton<ICliProvider<GrokOptions>>(serviceProvider => serviceProvider.GetRequiredService<GrokProvider>());
         services.AddSingleton<ICliProvider<KiroOptions>>(serviceProvider => serviceProvider.GetRequiredService<KiroProvider>());
         services.AddSingleton<ICliProvider<OpenCodeOptions>>(serviceProvider => serviceProvider.GetRequiredService<OpenCodeProvider>());
         services.AddSingleton<ICliProvider<PiOptions>>(serviceProvider => serviceProvider.GetRequiredService<PiProvider>());

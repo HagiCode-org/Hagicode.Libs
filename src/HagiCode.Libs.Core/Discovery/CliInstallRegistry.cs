@@ -225,6 +225,16 @@ public static class CliInstallRegistry
         },
 
         new CliInstallDescriptor(
+            ProviderName: "Grok",
+            NpmPackage: string.Empty,
+            PinnedVersion: string.Empty,
+            ExecutableCandidates: ["grok"],
+            IsPubliclyInstallable: false)
+        {
+            WindowsExecutableEvidence = "PreferNative, not examined. The Grok Build CLI is not an npm package in this registry.",
+        },
+
+        new CliInstallDescriptor(
             ProviderName: "Kiro",
             NpmPackage: string.Empty,
             PinnedVersion: string.Empty,

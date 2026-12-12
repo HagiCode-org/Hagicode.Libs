@@ -72,13 +72,14 @@ public sealed class AcpSessionClient : IAcpSessionClient
         bool suppressSessionLoadReplay = false,
         bool advertiseFileSystem = true,
         bool offerElicitationForm = false,
-        AcpElicitationRequestHandler? elicitationRequestHandler = null)
+        AcpElicitationRequestHandler? elicitationRequestHandler = null,
+        AcpExtensionRequestHandler? extensionRequestHandler = null)
     {
         ArgumentNullException.ThrowIfNull(transport);
         _suppressSessionLoadReplay = suppressSessionLoadReplay;
         _advertiseFileSystem = advertiseFileSystem;
         _offerElicitationForm = offerElicitationForm;
-        _rpcClient = new AcpJsonRpcClient(transport, permissionRequestHandler, preferOneTimePermission, elicitationRequestHandler);
+        _rpcClient = new AcpJsonRpcClient(transport, permissionRequestHandler, preferOneTimePermission, elicitationRequestHandler, extensionRequestHandler);
         _agentNameHint = Process.ArgumentValueNormalizer.NormalizeOptionalValue(agentNameHint);
         _diagnosticsSource = transport as IAcpTransportDiagnosticsSource;
     }

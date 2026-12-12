@@ -18,6 +18,7 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
     private readonly AcpPermissionRequestHandler? _permissionRequestHandler;
     private readonly bool _preferOneTimePermission;
     private readonly AcpElicitationRequestHandler? _elicitationRequestHandler;
+    private readonly AcpExtensionRequestHandler? _extensionRequestHandler;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly ConcurrentDictionary<Task, byte> _inboundRequests = new();
 
@@ -49,16 +50,22 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
     /// Optional handler for <c>elicitation/create</c> server requests. Without a handler, or when it returns <see langword="null" />
     /// or throws, the request is declined at once, so the agent never waits on it.
     /// </param>
+    /// <param name="extensionRequestHandler">
+    /// Optional handler for agent requests whose method this client does not handle itself, such as vendor <c>_x.ai/*</c>
+    /// requests. A <see langword="null" /> result, or no handler, keeps the default <c>-32601</c> answer.
+    /// </param>
     public AcpJsonRpcClient(
         IAcpTransport transport,
         AcpPermissionRequestHandler? permissionRequestHandler = null,
         bool preferOneTimePermission = false,
-        AcpElicitationRequestHandler? elicitationRequestHandler = null)
+        AcpElicitationRequestHandler? elicitationRequestHandler = null,
+        AcpExtensionRequestHandler? extensionRequestHandler = null)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _permissionRequestHandler = permissionRequestHandler;
         _preferOneTimePermission = preferOneTimePermission;
         _elicitationRequestHandler = elicitationRequestHandler;
+        _extensionRequestHandler = extensionRequestHandler;
     }
 
     /// <summary>
@@ -371,7 +378,8 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
             errorMessage = $"{errorMessage}{System.Environment.NewLine}ACP transport diagnostics: {diagnostics}";
         }
 
-        return new InvalidOperationException(errorMessage);
+        var data = errorElement.TryGetProperty("data", out var dataElement) ? dataElement.Clone() : (JsonElement?)null;
+        return new AcpRpcException(method, code, data, errorMessage);
     }
 
     private async Task HandleInboundRequestAsync(
@@ -407,7 +415,7 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
                 "session/request_permission" when _permissionRequestHandler is null => CreateRequestPermissionResponse(parameters, _preferOneTimePermission),
                 "session/request_permission" => await DecideRequestPermissionAsync(_permissionRequestHandler!, parameters, _preferOneTimePermission, cancellationToken).ConfigureAwait(false),
                 "elicitation/create" => await DecideElicitationAsync(_elicitationRequestHandler, parameters, GetRequestId(requestIdElement), cancellationToken).ConfigureAwait(false),
-                _ => throw new InvalidOperationException($"ACP inbound method '{method}' is not supported.")
+                _ => await DecideExtensionRequestAsync(method, parameters, cancellationToken).ConfigureAwait(false)
             };
 
             await SendAsync(
@@ -431,6 +439,17 @@ public sealed class AcpJsonRpcClient : IAsyncDisposable
                 // The transport is gone; this fire-and-forget task must not fault unobserved.
             }
         }
+    }
+
+    private async Task<JsonElement> DecideExtensionRequestAsync(
+        string method,
+        JsonElement parameters,
+        CancellationToken cancellationToken)
+    {
+        var answer = _extensionRequestHandler is null
+            ? null
+            : await _extensionRequestHandler(method, parameters, cancellationToken).ConfigureAwait(false);
+        return answer ?? throw new InvalidOperationException($"ACP inbound method '{method}' is not supported.");
     }
 
     private static async Task<JsonElement> DecideRequestPermissionAsync(

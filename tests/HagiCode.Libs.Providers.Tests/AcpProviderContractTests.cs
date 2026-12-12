@@ -14,6 +14,7 @@ public sealed class AcpProviderContractTests
         new Dictionary<string, Func<AcpProviderContractRow>>(StringComparer.Ordinal)
         {
             ["kimi"] = KimiProviderTests.CreateContractRow,
+            ["grok"] = GrokProviderTests.CreateContractRow,
             ["antigravity"] = AntigravityProviderTests.CreateContractRow,
             ["junie"] = JunieProviderTests.CreateContractRow,
             ["codebuddy"] = CodebuddyProviderTests.CreateContractRow,

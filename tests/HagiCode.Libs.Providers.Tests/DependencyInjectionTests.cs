@@ -155,7 +155,7 @@ public sealed class DependencyInjectionTests
         registry.GetProvider<OmpOptions>("omp").ShouldBeOfType<OmpProvider>();
         registry.GetProvider<OmpOptions>("omp-cli").ShouldBeOfType<OmpProvider>();
         registry.GetProvider<QoderCliOptions>("qodercli").ShouldBeOfType<QoderCliProvider>();
-        registry.GetAllProviders().Select(static provider => provider.Name).ShouldBe(["claude-code", "codebuddy", "copilot", "codex", "antigravity", "deepagents", "junie", "dsh", "hermes", "kimi", "kiro-cli", "opencode", "pi", "omp", "qodercli"], ignoreOrder: true);
+        registry.GetAllProviders().Select(static provider => provider.Name).ShouldBe(["claude-code", "codebuddy", "copilot", "codex", "antigravity", "deepagents", "junie", "dsh", "hermes", "kimi", "grok", "kiro-cli", "opencode", "pi", "omp", "qodercli"], ignoreOrder: true);
     }
 
     [Test]
