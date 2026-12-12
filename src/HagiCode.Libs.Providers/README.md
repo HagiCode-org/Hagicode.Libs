@@ -1,6 +1,6 @@
 # HagiCode.Libs.Providers
 
-`HagiCode.Libs.Providers` builds on `HagiCode.Libs.Core` and adds reusable provider abstractions plus built-in integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Antigravity, Junie, Hermes, Dsh, Kimi, Kiro, OpenCode, Pi, OMP, and QoderCLI.
+`HagiCode.Libs.Providers` builds on `HagiCode.Libs.Core` and adds reusable provider abstractions plus built-in integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Antigravity, Grok Build, Junie, Hermes, Dsh, Kimi, Kiro, OpenCode, Pi, OMP, and QoderCLI.
 
 ## What is included
 
@@ -654,6 +654,20 @@ Behaviour that follows from the probe:
 - `PingAsync` checks only `initialize`. It does not prove the account is signed in, because the ACP `initialize` result carries no authentication flag.
 - No model option is forwarded. The CLI exposes no model list while signed out, so Hero configuration uses the default model.
 - The shared ACP message mapper fixture under `Fixtures/ToolCalls/antigravity/` is synthetic, following the repository's existing ACP fixture convention. It is not recorded from `agy`. Real-CLI verdicts are recorded in `docs/antigravity-feature-matrix.md`.
+
+## Grok Build
+
+`GrokProvider` runs `grok agent stdio` (ACP over stdio) with one process per run. The verdicts behind it are in `docs/grok-feature-matrix.md`; the points a caller needs are:
+
+- Options: `GrokOptions` takes the model, `SessionId` for resume (`session/load`, refused with `NotSupportedException` when the agent does not advertise `loadSession`), `PluginDirectory` (passed as `--plugin-dir` before `stdio`), `ImageAttachments` (inline ACP blocks; refused when `promptCapabilities.image` is not advertised), `Steering` and the two decision channels below.
+- `AskUserQuestionHandler` answers `_x.ai/ask_user_question`. Without a handler, or when the handler returns `null` or throws, the question is declined with `cancelled`. The request is never answered with `-32601`.
+- `PermissionDecisionHandler` chooses the option for `session/request_permission`. Without a decision, the request is rejected, and a rejection ends the turn as `terminal.cancelled` with the reason `permission_rejected`.
+- `GrokRunSteering.SteerAsync` cancels a turn that is streaming text and sends the text as the next prompt. A steer during a tool call is queued by Grok. `OutcomeObserved` reports `Consumed` or `NotConsumed`.
+- A user cancel sends `session/cancel` and reports `terminal.cancelled` with the reason `user_cancelled`.
+- A JSON-RPC error on `session/prompt` becomes `terminal.failed` with `code`, `message` and `http_status` when the error carries one.
+- The run uses the real environment: no `--trust` and no `HOME` or `GROK_HOME` override, so Grok's own skills and MCP servers are visible to it. The tool permission policy is the protection.
+- `PingAsync` checks only `initialize`; its result says that account access is not checked.
+- Tests: hermetic provider tests in `GrokProviderTests`, stdio tests against `tools/HagiCode.Libs.Grok.StdioFixture` in `GrokStdioScenarioTests`, replays of recorded frames in `GrokRecordedFrameTests` (`Fixtures/Grok/`), and real-CLI tests in `GrokRealCliTests` that need `HAGICODE_REAL_CLI_TESTS=1`. The console is `src/HagiCode.Libs.Grok.Console`.
 
 ## Adoption boundaries
 

@@ -12,7 +12,7 @@
 
 - `src/HagiCode.Libs.Core` - transport, process management, executable discovery, and runtime environment resolution.
 - `src/HagiCode.Libs.Prompts` - file-backed Handlebars prompt catalog loading, override merging, locale fallback, diagnostics, and rendering.
-- `src/HagiCode.Libs.Providers` - provider abstractions, the Claude Code/Copilot/Codex/DeepAgents/Dsh/CodeBuddy/Antigravity/Hermes/Junie/Kimi/Kiro/OpenCode/Omp/Pi/QoderCLI providers, and optional DI registration.
+- `src/HagiCode.Libs.Providers` - provider abstractions, the Claude Code/Copilot/Codex/DeepAgents/Dsh/CodeBuddy/Antigravity/Grok Build/Hermes/Junie/Kimi/Kiro/OpenCode/Omp/Pi/QoderCLI providers, and optional DI registration.
 - `src/HagiCode.Libs.Skills` - skills-oriented infrastructure. Its first shipped capability is a typed online API client for search, well-known discovery, audit, telemetry, and GitHub metadata/tree requests.
 - `src/HagiCode.Libs.Imaging` - in-process AVIF conversion (PNG, JPEG, WebP and GIF first frame to AVIF) with bundled libvips native libraries. No `ffmpeg`, `avifenc` or other tool is used or looked up. Tests: `tests/HagiCode.Libs.Imaging.Tests`. Backend integration guide: `docs/avif-backend-integration-guide.md`.
 - `src/HagiCode.Libs.Git` - typed Git client (`IGitClient`) for repository discovery and state inspection. Backend integration guide: `docs/git-backend-integration-guide.md`.
@@ -139,6 +139,7 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 | CodeBuddy | (private) | — | No |
 | Hermes | (private) | — | No |
 | Kimi | (local / explicit validation) | — | No |
+| Grok | (local / explicit validation, signed-in account) | — | No |
 | Pi | `@earendil-works/pi-coding-agent` (local / explicit validation, Node >=22.19.0) | — | No |
 | QoderCLI | (private) | — | No |
 
@@ -566,6 +567,7 @@ Verified on an unpackaged Windows 11 host (build 26200, .NET 10.0.404, 2026-11-2
 - Git backend: [`docs/git-backend-integration-guide.md`](docs/git-backend-integration-guide.md)
 - Skills online API: [`docs/skills-online-api-reference.md`](docs/skills-online-api-reference.md)
 - CLI discovery: [`docs/agent-cli-discovery-guide.md`](docs/agent-cli-discovery-guide.md)
+- Grok Build feature matrix: [`docs/grok-feature-matrix.md`](docs/grok-feature-matrix.md)
 
 ## Design goals
 
