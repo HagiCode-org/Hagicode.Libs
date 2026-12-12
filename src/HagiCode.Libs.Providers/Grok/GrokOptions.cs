@@ -49,6 +49,19 @@ public sealed record GrokOptions
     public string? PluginDirectory { get; init; }
 
     /// <summary>
+    /// Gets or sets plugin directories to keep registered in Grok's user configuration (<c>[plugins].paths</c>) before the CLI starts.
+    /// Grok 2.x loads only the hooks of <see cref="PluginDirectory" />, so this is the way to make the skills of a plugin visible to
+    /// a session. The registration is global to the Grok home, not scoped to this run.
+    /// </summary>
+    public GrokManagedPlugins? ManagedPlugins { get; init; }
+
+    /// <summary>
+    /// Gets or sets a callback that receives the outcome of the <see cref="ManagedPlugins" /> registration. A failed registration
+    /// never fails the run; the skills are missing and the result says why.
+    /// </summary>
+    public Action<GrokPluginRegistrationResult>? ManagedPluginsReport { get; init; }
+
+    /// <summary>
     /// Gets or sets the decision channel for permission requests. The chosen option is sent back. When it is not set, or it does
     /// not choose an option, the provider rejects the request. It never auto-allows a tool.
     /// </summary>

@@ -35,9 +35,10 @@ public sealed class GrokSteerOutcomeEventArgs(string steerId, GrokSteerOutcome o
 /// Create a new channel for each execution. The provider attaches it when the first prompt starts. Before that, and after the run
 /// ends, <see cref="SteerAsync"/> returns <see cref="GrokSteerResult.NotSteerable"/> and writes nothing.
 /// <para>
-/// ACP has no steer method. A steer is a second <c>session/prompt</c> on the same session. Grok behaves in one of two ways, and the
-/// run handles both. During streamed text the first prompt returns <c>cancelled</c>, and the steered prompt runs next. During a tool
-/// call the first prompt is not cancelled: the steered prompt is queued and runs after the first one ends. In both cases the
+/// ACP has no steer method. A steer cancels the running turn with <c>session/cancel</c> and then sends a second
+/// <c>session/prompt</c> on the same session. Grok 2.x queues a prompt sent while a turn runs instead of interrupting it, so
+/// without the cancel the steer would wait for the turn to finish. The interrupted prompt returns <c>cancelled</c>, which is not
+/// reported as the run's result. If the cancel cannot be sent, the steered prompt is still sent and runs after the turn. The
 /// outcome is known only when the steered prompt finishes.
 /// </para>
 /// </remarks>

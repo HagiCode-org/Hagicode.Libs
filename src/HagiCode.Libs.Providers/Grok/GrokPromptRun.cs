@@ -18,6 +18,10 @@ namespace HagiCode.Libs.Providers.Grok;
 /// A prompt that failed, or whose result was not an object, gets no marker. It is not counted as expected, so the stream still stops.
 /// </para>
 /// <para>
+/// A steer cancels the running turn with <c>session/cancel</c> and then sends its own prompt, because Grok 2.x queues a prompt
+/// sent while a turn runs instead of interrupting it.
+/// </para>
+/// <para>
 /// The terminal message uses the result of the last prompt started, so a <c>cancelled</c> first prompt that a steer interrupted is
 /// not reported as a cancel. A steer's outcome is decided, and the steer leaves the pending set, under the same lock that releases
 /// the prompt. Once the stream has stopped, <see cref="Close"/> reports only steers that really are still pending.
@@ -145,14 +149,14 @@ internal sealed class GrokPromptRun
         }
     }
 
-    private Task<GrokSteerResult> TrySteer(string steerId, string text, CancellationToken cancellationToken)
+    private async Task<GrokSteerResult> TrySteer(string steerId, string text, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             // Checked and counted under one lock, so the stream cannot stop between the check and the send.
             if (_closed || _outstanding == 0)
             {
-                return Task.FromResult(GrokSteerResult.NotSteerable);
+                return GrokSteerResult.NotSteerable;
             }
 
             _outstanding++;
@@ -160,8 +164,25 @@ internal sealed class GrokPromptRun
             _pendingSteerIds.Add(steerId);
         }
 
+        // Grok 2.x queues a second session/prompt behind the running turn, so the steer would wait for the turn to finish. Cancel the
+        // running turn first, in wire order before the steered prompt, so the steer takes effect at once. A failed cancel is not fatal:
+        // the steered prompt is still sent and simply runs after the turn, as it did before.
+        await TryCancelRunningTurnAsync(cancellationToken).ConfigureAwait(false);
+
         _ = SendAndTrack(text, [], cancellationToken, steerId);
-        return Task.FromResult(GrokSteerResult.Sent);
+        return GrokSteerResult.Sent;
+    }
+
+    private async Task TryCancelRunningTurnAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _sessionClient.CancelSessionAsync(_sessionId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Interrupting is best effort.
+        }
     }
 
     private Task<JsonElement> SendAndTrack(string text, IReadOnlyList<AcpImageBlock> images, CancellationToken cancellationToken, string? steerId)

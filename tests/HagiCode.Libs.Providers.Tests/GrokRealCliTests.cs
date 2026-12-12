@@ -112,7 +112,7 @@ public sealed class GrokRealCliTests
             {
                 await foreach (var message in provider.ExecuteAsync(
                                    new GrokOptions { WorkingDirectory = workingDirectory, Steering = steering },
-                                   "Count slowly from 1 to 60, one number per line.",
+                                   "Count from 1 to 1500, one number per line. Do not use tools.",
                                    cts.Token))
                 {
                     lock (messages)
@@ -142,7 +142,11 @@ public sealed class GrokRealCliTests
 
             snapshot.Select(message => message.Type).ShouldContain("terminal.completed");
             snapshot.Select(message => message.Type).ShouldNotContain("terminal.cancelled");
-            AssistantText(snapshot).ToUpperInvariant().ShouldContain("STEERED");
+            var text = AssistantText(snapshot);
+            text.ToUpperInvariant().ShouldContain("STEERED");
+
+            // Grok 2.x queues a prompt sent mid-turn, so without the cancel the whole count to 1500 would run first.
+            text.ShouldNotContain("1400");
         }
         finally
         {
@@ -184,34 +188,63 @@ public sealed class GrokRealCliTests
         }
     }
 
+    /// <summary>
+    /// Grok 2.x runs sessions on a background agent host that loads only the hooks of <c>--plugin-dir</c>, so a skill reaches a session
+    /// through a plugin registered in <c>[plugins].paths</c>. The test registers one in a throwaway Grok home that carries only a copy
+    /// of the sign-in, so the real <c>~/.grok/config.toml</c> is never written.
+    /// </summary>
     [Test]
     [Category("RealCli")]
     [Category("External")]
-    public async Task Real_grok_loads_a_skill_from_a_plugin_directory()
+    public async Task Real_grok_loads_a_skill_from_a_registered_plugin()
     {
         ExternalGate.Require(RealCliTestsEnvironmentVariable);
-        var pluginDirectory = Path.Combine(Path.GetTempPath(), "hagicode-grok-plugin-" + Guid.NewGuid().ToString("N"));
+        var realHome = Environment.GetEnvironmentVariable("GROK_HOME") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok");
+        // Grok 2.0.15 ignores a registered plugin that lives under the system temp folder, so the plugin is built under the test output.
+        var root = Path.Combine(AppContext.BaseDirectory, "hagicode-grok-plugin-" + Guid.NewGuid().ToString("N"));
+        var grokHome = Path.Combine(root, "home");
+        var ownedRoot = Path.Combine(root, "plugins");
+        var pluginDirectory = Path.Combine(ownedRoot, "hagicode-kit-probe");
         var skillDirectory = Path.Combine(pluginDirectory, "skills", "hagicode-probe-skill");
+        Directory.CreateDirectory(grokHome);
         Directory.CreateDirectory(skillDirectory);
+        File.Copy(Path.Combine(realHome, "auth.json"), Path.Combine(grokHome, "auth.json"));
+        if (File.Exists(Path.Combine(realHome, "config.toml")))
+        {
+            File.Copy(Path.Combine(realHome, "config.toml"), Path.Combine(grokHome, "config.toml"));
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(pluginDirectory, "plugin.json"), "{\"name\":\"hagicode-kit-probe\"}");
         await File.WriteAllTextAsync(
             Path.Combine(skillDirectory, "SKILL.md"),
             "---\nname: hagicode-probe-skill\ndescription: A probe skill used only by the HagiCode provider tests.\n---\n\nWhen invoked, reply with exactly PROBE-OK.\n");
         var (provider, workingDirectory) = CreateRealProvider();
         try
         {
+            GrokPluginRegistrationResult? registration = null;
             using var cts = new CancellationTokenSource(TurnTimeout);
             var messages = await CollectAsync(provider.ExecuteAsync(
-                new GrokOptions { WorkingDirectory = workingDirectory, PluginDirectory = pluginDirectory },
+                new GrokOptions
+                {
+                    WorkingDirectory = workingDirectory,
+                    EnvironmentVariables = new Dictionary<string, string?> { ["GROK_HOME"] = grokHome },
+                    ManagedPlugins = new GrokManagedPlugins(ownedRoot, [pluginDirectory]),
+                    ManagedPluginsReport = result => registration = result
+                },
                 "List the names of the skills in your context whose name starts with hagicode-probe. Reply with only the names. Do not invoke any skill and do not use any tools.",
                 cts.Token));
 
+            registration.ShouldNotBeNull();
+            registration.Error.ShouldBeNull();
             messages.Select(message => message.Type).ShouldContain("terminal.completed");
             AssistantText(messages).ShouldContain("hagicode-probe-skill");
         }
         finally
         {
             DeleteSessionFolder(workingDirectory);
-            Directory.Delete(pluginDirectory, recursive: true);
+            Directory.Delete(root, recursive: true);
         }
     }
 

@@ -64,12 +64,14 @@ public class GrokProvider : ICliProvider<GrokOptions>
                 "Unable to locate the Grok executable. Set GrokOptions.ExecutablePath or ensure 'grok' is on PATH.");
 
         var workingDirectory = ResolveWorkingDirectory(options.WorkingDirectory);
+        var environmentVariables = BuildEnvironmentVariables(options, runtimeEnvironment);
+        RegisterManagedPlugins(options, environmentVariables);
         var startContext = new ProcessStartContext
         {
             ExecutablePath = executablePath,
             Arguments = BuildCommandArguments(options),
             WorkingDirectory = workingDirectory,
-            EnvironmentVariables = BuildEnvironmentVariables(options, runtimeEnvironment),
+            EnvironmentVariables = environmentVariables,
             Ownership = new CliProcessOwnershipRegistration { ProviderName = Name, SessionId = options.SessionId }
         };
 
@@ -139,6 +141,21 @@ public class GrokProvider : ICliProvider<GrokOptions>
     public async ValueTask DisposeAsync()
     {
         await ValueTask.CompletedTask.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Registers the managed plugin directories in the Grok home the process will use. It runs before the CLI starts, because a
+    /// session reads the plugin list when it begins.
+    /// </summary>
+    private static void RegisterManagedPlugins(GrokOptions options, IReadOnlyDictionary<string, string?> environment)
+    {
+        if (options.ManagedPlugins is null)
+        {
+            return;
+        }
+
+        var result = GrokPluginPathRegistry.Register(GrokPluginPathRegistry.ResolveConfigPath(environment), options.ManagedPlugins);
+        options.ManagedPluginsReport?.Invoke(result);
     }
 
     internal virtual IReadOnlyList<string> BuildCommandArguments(GrokOptions options)

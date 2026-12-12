@@ -177,6 +177,49 @@ public sealed class GrokProviderTests
     }
 
     [Test]
+    public async Task Steer_cancels_the_running_turn_before_it_sends_the_steered_prompt()
+    {
+        var client = new ScriptedPromptSessionClient();
+        var steering = new GrokRunSteering();
+        var provider = new ScriptedGrokProvider(client);
+
+        var collected = AcpExecutionObservation.CollectAsync(provider.ExecuteAsync(new GrokOptions { Steering = steering }, "first"));
+        await WaitUntilAsync(() => client.PromptCount >= 1);
+        (await steering.SteerAsync("steer-1", "second")).ShouldBe(GrokSteerResult.Sent);
+        await WaitUntilAsync(() => client.PromptCount >= 2);
+
+        // Grok 2.x queues a prompt sent during a turn, so the cancel must reach it first, in wire order.
+        lock (client.Results)
+        {
+            client.WireOrder.ShouldBe(["prompt:first", "cancel", "prompt:second"]);
+        }
+
+        client.Results[0].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "cancelled" }));
+        client.Results[1].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "end_turn", outputText = "second answer" }));
+        var observation = await collected.WaitAsync(TimeSpan.FromSeconds(10));
+        observation.AssistantText.ShouldBe("second answer");
+    }
+
+    [Test]
+    public async Task Steer_is_still_sent_when_the_cancel_cannot_be_written()
+    {
+        var client = new ScriptedPromptSessionClient { FailCancel = true };
+        var steering = new GrokRunSteering();
+        var provider = new ScriptedGrokProvider(client);
+
+        var collected = AcpExecutionObservation.CollectAsync(provider.ExecuteAsync(new GrokOptions { Steering = steering }, "first"));
+        await WaitUntilAsync(() => client.PromptCount >= 1);
+        (await steering.SteerAsync("steer-1", "second")).ShouldBe(GrokSteerResult.Sent);
+        await WaitUntilAsync(() => client.PromptCount >= 2);
+
+        client.Results[0].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "end_turn", outputText = "first answer" }));
+        client.Results[1].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "end_turn", outputText = "second answer" }));
+        var observation = await collected.WaitAsync(TimeSpan.FromSeconds(10));
+        observation.AssistantText.ShouldBe("second answer");
+        client.PromptTexts.ShouldBe(["first", "second"]);
+    }
+
+    [Test]
     public async Task Steer_during_a_tool_call_waits_for_the_first_prompt_to_end_before_the_steered_one_runs()
     {
         var client = new ScriptedPromptSessionClient();
@@ -555,8 +598,24 @@ public sealed class GrokProviderTests
 
         public List<string> CancelledSessionIds { get; } = [];
 
+        /// <summary>Every prompt and cancel in the order they were written, as <c>prompt:text</c> and <c>cancel</c>.</summary>
+        public List<string> WireOrder { get; } = [];
+
+        /// <summary>Makes <see cref="CancelSessionAsync"/> fail, to prove a steer is still sent without the cancel.</summary>
+        public bool FailCancel { get; set; }
+
         public Task CancelSessionAsync(string sessionId, CancellationToken cancellationToken = default)
         {
+            lock (Results)
+            {
+                WireOrder.Add("cancel");
+            }
+
+            if (FailCancel)
+            {
+                throw new InvalidOperationException("cancel failed");
+            }
+
             CancelledSessionIds.Add(sessionId);
             return Task.CompletedTask;
         }
@@ -576,6 +635,7 @@ public sealed class GrokProviderTests
             lock (Results)
             {
                 PromptTexts.Add(prompt);
+                WireOrder.Add("prompt:" + prompt);
                 PromptImageCounts.Add(imageCount);
                 Results.Add(result);
             }
