@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\src\HagiCode.Libs.Hermes.Console\HagiCode.Libs.Hermes.Console.csproj" />
     <ProjectReference Include="..\..\src\HagiCode.Libs.Kiro.Console\HagiCode.Libs.Kiro.Console.csproj" />
     <ProjectReference Include="..\..\src\HagiCode.Libs.Kimi.Console\HagiCode.Libs.Kimi.Console.csproj" />
+    <ProjectReference Include="..\..\src\HagiCode.Libs.Grok.Console\HagiCode.Libs.Grok.Console.csproj" />
     <ProjectReference Include="..\..\src\HagiCode.Libs.OpenCode.Console\HagiCode.Libs.OpenCode.Console.csproj" />
     <ProjectReference Include="..\..\src\HagiCode.Libs.Pi.Console\HagiCode.Libs.Pi.Console.csproj" />
     <ProjectReference Include="..\..\src\HagiCode.Libs.QoderCli.Console\HagiCode.Libs.QoderCli.Console.csproj" />

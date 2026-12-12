@@ -14,6 +14,7 @@
     <None Include="Fixtures\Codex\AppServer\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\ToolCalls\**\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\Antigravity\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\Grok\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\ClaudeCode\steer\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\ClaudeCode\subagent\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
@@ -26,5 +27,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\HagiCode.Libs.Providers\HagiCode.Libs.Providers.csproj" />
     <ProjectReference Include="..\..\tools\HagiCode.Libs.OpenCode.StdioFixture\HagiCode.Libs.OpenCode.StdioFixture.csproj" />
+    <ProjectReference Include="..\..\tools\HagiCode.Libs.Grok.StdioFixture\HagiCode.Libs.Grok.StdioFixture.csproj" />
   </ItemGroup>
 </Project>

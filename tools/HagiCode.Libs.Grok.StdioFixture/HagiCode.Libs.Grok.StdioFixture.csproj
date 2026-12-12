@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A scripted stand-in for `grok agent stdio`. It speaks the Agent Client Protocol over stdio with the frame shapes recorded from
+    Grok Build 1.0.106 (see docs/grok-feature-matrix.md). It is test tooling only: it is not packaged, and it lives outside tests/
+    so the shared test props (NUnit) do not apply to it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>HagiCode.Libs.Grok.StdioFixture</AssemblyName>
+    <RootNamespace>HagiCode.Libs.Grok.StdioFixture</RootNamespace>
+    <UseAppHost>true</UseAppHost>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+</Project>
