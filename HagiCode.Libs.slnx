@@ -16,6 +16,7 @@
     <Project Path="src/HagiCode.Libs.Dsh.Console/HagiCode.Libs.Dsh.Console.csproj" />
     <Project Path="src/HagiCode.Libs.Hermes.Console/HagiCode.Libs.Hermes.Console.csproj" />
     <Project Path="src/HagiCode.Libs.Kimi.Console/HagiCode.Libs.Kimi.Console.csproj" />
+    <Project Path="src/HagiCode.Libs.Grok.Console/HagiCode.Libs.Grok.Console.csproj" />
     <Project Path="src/HagiCode.Libs.Kiro.Console/HagiCode.Libs.Kiro.Console.csproj" />
     <Project Path="src/HagiCode.Libs.OpenCode.Console/HagiCode.Libs.OpenCode.Console.csproj" />
     <Project Path="src/HagiCode.Libs.Pi.Console/HagiCode.Libs.Pi.Console.csproj" />
