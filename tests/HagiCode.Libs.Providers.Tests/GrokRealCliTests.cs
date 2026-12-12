@@ -150,6 +150,71 @@ public sealed class GrokRealCliTests
         }
     }
 
+    [Test]
+    [Category("RealCli")]
+    [Category("External")]
+    public async Task Real_grok_resumes_a_session_with_session_load_and_recalls_the_first_turn()
+    {
+        ExternalGate.Require(RealCliTestsEnvironmentVariable);
+        var (provider, workingDirectory) = CreateRealProvider();
+        try
+        {
+            using var firstCts = new CancellationTokenSource(TurnTimeout);
+            var first = await CollectAsync(provider.ExecuteAsync(
+                new GrokOptions { WorkingDirectory = workingDirectory },
+                "For the rest of this conversation the code word is PLUM-7731. Do not use any tools. Reply with exactly ACK.",
+                firstCts.Token));
+            first.Select(message => message.Type).ShouldContain("terminal.completed");
+            var sessionId = first.Single(message => message.Type == "session.started").Content.GetProperty("session_id").GetString();
+            sessionId.ShouldNotBeNullOrWhiteSpace();
+
+            using var secondCts = new CancellationTokenSource(TurnTimeout);
+            var second = await CollectAsync(provider.ExecuteAsync(
+                new GrokOptions { WorkingDirectory = workingDirectory, SessionId = sessionId },
+                "What code word did I give you earlier? Do not use any tools. Reply with only the code word.",
+                secondCts.Token));
+
+            second[0].Type.ShouldBe("session.resumed");
+            second.Select(message => message.Type).ShouldNotContain("terminal.failed");
+            AssistantText(second).ToUpperInvariant().ShouldContain("PLUM-7731");
+        }
+        finally
+        {
+            DeleteSessionFolder(workingDirectory);
+        }
+    }
+
+    [Test]
+    [Category("RealCli")]
+    [Category("External")]
+    public async Task Real_grok_loads_a_skill_from_a_plugin_directory()
+    {
+        ExternalGate.Require(RealCliTestsEnvironmentVariable);
+        var pluginDirectory = Path.Combine(Path.GetTempPath(), "hagicode-grok-plugin-" + Guid.NewGuid().ToString("N"));
+        var skillDirectory = Path.Combine(pluginDirectory, "skills", "hagicode-probe-skill");
+        Directory.CreateDirectory(skillDirectory);
+        await File.WriteAllTextAsync(
+            Path.Combine(skillDirectory, "SKILL.md"),
+            "---\nname: hagicode-probe-skill\ndescription: A probe skill used only by the HagiCode provider tests.\n---\n\nWhen invoked, reply with exactly PROBE-OK.\n");
+        var (provider, workingDirectory) = CreateRealProvider();
+        try
+        {
+            using var cts = new CancellationTokenSource(TurnTimeout);
+            var messages = await CollectAsync(provider.ExecuteAsync(
+                new GrokOptions { WorkingDirectory = workingDirectory, PluginDirectory = pluginDirectory },
+                "List the names of the skills in your context whose name starts with hagicode-probe. Reply with only the names. Do not invoke any skill and do not use any tools.",
+                cts.Token));
+
+            messages.Select(message => message.Type).ShouldContain("terminal.completed");
+            AssistantText(messages).ShouldContain("hagicode-probe-skill");
+        }
+        finally
+        {
+            DeleteSessionFolder(workingDirectory);
+            Directory.Delete(pluginDirectory, recursive: true);
+        }
+    }
+
     private static (GrokProvider Provider, string WorkingDirectory) CreateRealProvider()
     {
         var resolver = new CliExecutableResolver();

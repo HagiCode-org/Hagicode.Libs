@@ -197,6 +197,9 @@ public class GrokProvider : ICliProvider<GrokOptions>
             permissionRequestHandler: BuildPermissionHandler(options, run),
             preferOneTimePermission: false,
             advertiseFileSystem: false,
+            // Grok replays the stored conversation as session/update notifications during session/load. That replay is
+            // history, not output of the resumed turn, so the client drops it.
+            suppressSessionLoadReplay: true,
             extensionRequestHandler: (method, parameters, cancellationToken) =>
                 HandleExtensionRequestAsync(method, parameters, options.AskUserQuestionHandler, cancellationToken));
     }

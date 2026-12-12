@@ -25,6 +25,17 @@ public sealed partial class CliInstallRegistryTests
     }
 
     [Test]
+    public void Descriptors_include_grok_with_explicit_local_only_metadata()
+    {
+        var descriptor = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "Grok");
+
+        descriptor.NpmPackage.ShouldBeEmpty();
+        descriptor.PinnedVersion.ShouldBeEmpty();
+        descriptor.ExecutableCandidates.ShouldBe(["grok"]);
+        descriptor.IsPubliclyInstallable.ShouldBeFalse();
+    }
+
+    [Test]
     public void Descriptors_include_kimi_with_explicit_local_only_metadata()
     {
         var descriptor = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "Kimi");

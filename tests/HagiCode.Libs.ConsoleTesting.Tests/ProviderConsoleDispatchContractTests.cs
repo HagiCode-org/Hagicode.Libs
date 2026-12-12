@@ -17,6 +17,7 @@ public sealed class ProviderConsoleDispatchContractTests
         new Dictionary<string, Func<ProviderConsoleDispatchRow>>(StringComparer.Ordinal)
         {
             ["kimi"] = KimiConsoleIntegrationTests.CreateDispatchRow,
+            ["grok"] = GrokConsoleIntegrationTests.CreateDispatchRow,
             ["antigravity"] = AntigravityConsoleIntegrationTests.CreateDispatchRow,
             ["junie"] = JunieConsoleIntegrationTests.CreateDispatchRow,
             ["codebuddy"] = CodebuddyConsoleIntegrationTests.CreateDispatchRow,

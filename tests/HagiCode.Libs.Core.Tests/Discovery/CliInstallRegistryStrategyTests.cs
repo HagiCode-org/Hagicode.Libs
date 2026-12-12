@@ -65,5 +65,11 @@ public sealed class CliInstallRegistryStrategyTests
         kimi.VersionArgumentSets.Count.ShouldBe(1);
         kimi.VersionArgumentSets[0].ShouldBe(["--version"]);
         kimi.InstallStrategies.ShouldBeEmpty();
+
+        var grok = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "Grok");
+
+        grok.VersionArgumentSets.Count.ShouldBe(1);
+        grok.VersionArgumentSets[0].ShouldBe(["--version"]);
+        grok.InstallStrategies.ShouldBeEmpty();
     }
 }
