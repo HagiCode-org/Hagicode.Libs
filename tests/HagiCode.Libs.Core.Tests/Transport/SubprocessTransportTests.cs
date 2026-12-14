@@ -161,6 +161,35 @@ public sealed class SubprocessTransportTests
     }
 
     [Test]
+    public async Task SubprocessTransport_names_the_signal_and_pid_when_the_process_is_killed()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Exit codes above 128 only encode a signal on POSIX platforms.");
+        }
+
+        var manager = new CliProcessManager();
+        await using var transport = new SubprocessTransport(manager, new ProcessStartContext
+        {
+            ExecutablePath = "/bin/sh",
+            Arguments = ["-c", "kill -9 $$"]
+        });
+
+        await transport.ConnectAsync();
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in transport.ReceiveAsync())
+            {
+            }
+        });
+
+        exception.Message.ShouldContain("code 137");
+        exception.Message.ShouldContain("signal 9 SIGKILL");
+        exception.Message.ShouldContain("pid ");
+    }
+
+    [Test]
     public async Task SubprocessTransport_waits_for_non_zero_exit_after_stdout_closes()
     {
         var manager = new CliProcessManager();

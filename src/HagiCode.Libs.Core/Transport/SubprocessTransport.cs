@@ -218,7 +218,7 @@ public sealed class SubprocessTransport : ICliTransport
     {
         var standardError = await TryReadStandardErrorAsync(handle, cancellationToken).ConfigureAwait(false);
         return new InvalidOperationException(
-            FormatUnexpectedExitMessage(handle.Process.ExitCode, standardError),
+            FormatUnexpectedExitMessage(handle.Process.ExitCode, standardError, DescribeProcess(handle)),
             innerException);
     }
 
@@ -234,11 +234,51 @@ public sealed class SubprocessTransport : ICliTransport
         }
     }
 
-    private static string FormatUnexpectedExitMessage(int exitCode, string standardError)
+    private static string FormatUnexpectedExitMessage(int exitCode, string standardError, string processDetails = "")
     {
+        // On POSIX a code above 128 means the process was killed by signal (code - 128), e.g. 137 = SIGKILL.
+        // The details (signal, pid, lifetime) are only added for that case so ordinary exit messages stay unchanged.
+        var signalDetails = exitCode > 128 && !OperatingSystem.IsWindows()
+            ? $" (signal {exitCode - 128}{SignalName(exitCode - 128)}{processDetails})"
+            : string.Empty;
+
         return string.IsNullOrWhiteSpace(standardError)
-            ? $"The subprocess exited unexpectedly with code {exitCode}."
-            : $"The subprocess exited unexpectedly with code {exitCode}: {standardError}";
+            ? $"The subprocess exited unexpectedly with code {exitCode}{signalDetails}."
+            : $"The subprocess exited unexpectedly with code {exitCode}{signalDetails}: {standardError}";
+    }
+
+    private static string SignalName(int signal)
+    {
+        return signal switch
+        {
+            6 => " SIGABRT",
+            9 => " SIGKILL",
+            11 => " SIGSEGV",
+            15 => " SIGTERM",
+            _ => string.Empty,
+        };
+    }
+
+    private static string DescribeProcess(CliProcessHandle handle)
+    {
+        try
+        {
+            var process = handle.Process;
+            var lifetime = process.ExitTime - process.StartTime;
+            return $", pid {process.Id}, alive {lifetime.TotalSeconds:F0}s";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            // StartTime/ExitTime are not readable on every platform once the process is gone; keep the signal info.
+            try
+            {
+                return $", pid {handle.Process.Id}";
+            }
+            catch (InvalidOperationException)
+            {
+                return string.Empty;
+            }
+        }
     }
 
     private static async Task WaitBrieflyForExitAsync(CliProcessHandle handle, CancellationToken cancellationToken)
