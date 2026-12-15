@@ -11,6 +11,14 @@ public sealed class GitClientOptions
     public string? GitExecutablePath { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether read-only commands start Git for Windows' <c>mingw64\bin\git.exe</c> directly
+    /// instead of the <c>cmd\git.exe</c> launcher found on <c>PATH</c>. Default <see langword="true" />. It has no effect on
+    /// other platforms, when <see cref="GitExecutablePath" /> is set, or when the install has no such layout. Commands that
+    /// write or use the network always go through the resolved executable.
+    /// </summary>
+    public bool PreferDirectBinaryForReads { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the time limit for local commands (inspection, staging, commit). Default 2 minutes.
     /// </summary>
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromMinutes(2);

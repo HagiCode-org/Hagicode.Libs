@@ -48,6 +48,58 @@ public sealed class ExecutableLocatorTests : GitTestBase
     }
 
     [Test]
+    public void FindDirectBinary_returns_the_mingw64_binary_behind_the_cmd_launcher()
+    {
+        var launcher = Path.Combine("C:", "Program Files", "Git", "cmd", "git.exe");
+        var expected = Path.Combine("C:", "Program Files", "Git", "mingw64", "bin", "git.exe");
+
+        var direct = GitExecutableLocator.FindDirectBinary(launcher, path => path == expected);
+
+        Assert.That(direct, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void FindDirectBinary_falls_back_to_the_arm_layout_when_mingw64_is_absent()
+    {
+        var launcher = Path.Combine("C:", "Git", "cmd", "git.exe");
+        var expected = Path.Combine("C:", "Git", "clangarm64", "bin", "git.exe");
+
+        var direct = GitExecutableLocator.FindDirectBinary(launcher, path => path == expected);
+
+        Assert.That(direct, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void FindDirectBinary_is_null_when_the_binary_is_missing_or_the_layout_differs()
+    {
+        // The launcher is there but the binary behind it is not.
+        Assert.That(
+            GitExecutableLocator.FindDirectBinary(Path.Combine("C:", "Git", "cmd", "git.exe"), _ => false),
+            Is.Null);
+
+        // Not the Git for Windows launcher layout: a scoop shim, a Linux git, a binary that already is the direct one.
+        foreach (var path in new[]
+                 {
+                     Path.Combine("C:", "scoop", "shims", "git.exe"),
+                     Path.Combine("usr", "bin", "git"),
+                     Path.Combine("C:", "Git", "mingw64", "bin", "git.exe"),
+                     Path.Combine("C:", "Git", "cmd", "git.cmd")
+                 })
+        {
+            Assert.That(GitExecutableLocator.FindDirectBinary(path, _ => true), Is.Null, path);
+        }
+    }
+
+    [Test]
+    public void FindDirectBinary_ignores_the_case_of_the_launcher_names()
+    {
+        var launcher = Path.Combine("C:", "Git", "CMD", "GIT.EXE");
+        var expected = Path.Combine("C:", "Git", "mingw64", "bin", "git.exe");
+
+        Assert.That(GitExecutableLocator.FindDirectBinary(launcher, path => path == expected), Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task Client_returns_git_unavailable_when_git_is_not_on_path()
     {
         var emptyDirectory = Path.Combine(Environment.Root, "no-git-here");

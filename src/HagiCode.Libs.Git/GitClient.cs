@@ -24,6 +24,7 @@ public sealed partial class GitClient : IGitClient
     private readonly GitClientOptions _options;
     private readonly GitProcessRunner _runner;
     private readonly Lazy<GitExecutableResolution> _executable;
+    private readonly Lazy<string?> _directReadExecutable;
 
     /// <summary>Initializes a client that uses the given options.</summary>
     public GitClient(GitClientOptions options)
@@ -40,6 +41,15 @@ public sealed partial class GitClient : IGitClient
 
         var locator = new GitExecutableLocator(resolver);
         _executable = new Lazy<GitExecutableResolution>(() => locator.Resolve(options.GitExecutablePath, options.EnvironmentVariables));
+
+        // Only a git found on PATH is replaced; a configured path is used exactly as given.
+        _directReadExecutable = new Lazy<string?>(() =>
+            options.PreferDirectBinaryForReads
+            && string.IsNullOrWhiteSpace(options.GitExecutablePath)
+            && OperatingSystem.IsWindows()
+            && _executable.Value.Path is { } resolved
+                ? GitExecutableLocator.FindDirectBinary(resolved)
+                : null);
     }
 
     /// <summary>
@@ -62,8 +72,9 @@ public sealed partial class GitClient : IGitClient
         fullArguments.AddRange(arguments);
 
         var timeout = kind == CommandKind.Remote ? _options.RemoteCommandTimeout : _options.CommandTimeout;
+        var executable = kind == CommandKind.Read ? _directReadExecutable.Value ?? resolution.Path : resolution.Path;
         var request = new GitProcessRequest(
-            resolution.Path,
+            executable,
             fullArguments,
             workingDirectory,
             timeout,
