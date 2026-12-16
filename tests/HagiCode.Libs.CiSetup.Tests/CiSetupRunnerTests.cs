@@ -61,7 +61,7 @@ public sealed class CiSetupRunnerTests
         exitCode.ShouldBe(0);
         var command = harness.Commands.Single();
         command.FileName.ShouldBe("/usr/bin/npm");
-        command.Arguments.ShouldBe(["install", "--global", "@anthropic-ai/claude-code@2.1.168"]);
+        command.Arguments.ShouldBe(["install", "--global", "@anthropic-ai/claude-code@2.1.350"]);
         command.EnvironmentVariables["DISABLE_AUTOUPDATER"].ShouldBe("1");
     }
 
@@ -73,7 +73,7 @@ public sealed class CiSetupRunnerTests
         var exitCode = await harness.Run(["--install", "--provider", "Copilot"]);
 
         exitCode.ShouldBe(0);
-        harness.Commands.Single().Arguments.ShouldBe(["install", "--global", "@github/copilot@1.0.114"]);
+        harness.Commands.Single().Arguments.ShouldBe(["install", "--global", "@github/copilot@1.0.128"]);
     }
 
     [Test]
@@ -114,7 +114,7 @@ public sealed class CiSetupRunnerTests
         var exitCode = await harness.Run(["--install", "--provider", "ClaudeCode", "--strategy", "native"]);
 
         exitCode.ShouldBe(0);
-        harness.Commands.Single().Arguments[^1].ShouldEndWith("bash -s 2.1.168");
+        harness.Commands.Single().Arguments[^1].ShouldEndWith("bash -s 2.1.350");
     }
 
     [Test]
@@ -128,7 +128,7 @@ public sealed class CiSetupRunnerTests
         exitCode.ShouldBe(0);
         harness.Out.ToString().ShouldContain("source: WellKnownLocation");
         harness.Out.ToString().ShouldContain("install kind: NativeInstaller");
-        harness.Out.ToString().ShouldContain("version: 2.1.168");
+        harness.Out.ToString().ShouldContain("version: 2.1.350");
     }
 
     [Test]
@@ -207,7 +207,7 @@ public sealed class CiSetupRunnerTests
             ["--verify-discovery", "--provider", "ClaudeCode", "--strategy", "native", "--expect-version", "9.9.9"]);
 
         exitCode.ShouldBe(5);
-        harness.Err.ToString().ShouldContain("version mismatch: expected 9.9.9, observed 2.1.168");
+        harness.Err.ToString().ShouldContain("version mismatch: expected 9.9.9, observed 2.1.350");
     }
 
     [Test]
@@ -273,7 +273,7 @@ public sealed class CiSetupRunnerTests
             ResolvedPath = "/home/u/.local/bin/claude",
             Source = source,
             InstallKind = installKind,
-            Version = "2.1.168",
+            Version = "2.1.350",
             VersionFailure = CliVersionProbeFailure.None
         };
     }

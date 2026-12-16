@@ -19,7 +19,7 @@ public sealed partial class CliInstallRegistryTests
         var descriptor = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "Copilot");
 
         descriptor.NpmPackage.ShouldBe("@github/copilot");
-        descriptor.PinnedVersion.ShouldBe("1.0.114");
+        descriptor.PinnedVersion.ShouldBe("1.0.128");
         descriptor.ExecutableCandidates.ShouldBe(["copilot"]);
         descriptor.IsPubliclyInstallable.ShouldBeTrue();
     }
@@ -138,7 +138,7 @@ public sealed partial class CliInstallRegistryTests
         var descriptor = CliInstallRegistry.Descriptors.Single(d => d.ProviderName == "OpenCode");
 
         descriptor.NpmPackage.ShouldBe("@opencode/cli");
-        descriptor.PinnedVersion.ShouldBe("2.2.7");
+        descriptor.PinnedVersion.ShouldBe("2.5.1");
         descriptor.ExecutableCandidates.ShouldBe(["opencode"]);
         descriptor.IsPubliclyInstallable.ShouldBeTrue();
     }

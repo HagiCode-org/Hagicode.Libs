@@ -145,10 +145,10 @@ Each route's facts come from its vendor or package manager. Status is `CONFIRMED
 | npm | Package and pin | CONFIRMED | `@anthropic-ai/claude-code`, pinned as `package@version`; fails if the version is not published. Requires Node.js 22+. | [Claude Code setup, npm](https://code.claude.com/docs/en/setup); [npm install](https://docs.npmjs.com/cli/v10/commands/npm-install) |
 | npm | Deprecation | NOTE | The Claude Code README says npm installation is deprecated in favor of the native installer. The npm lanes stay because they are the existing CI route and the only pinned route for Copilot and Codex. | [anthropics/claude-code README](https://github.com/anthropics/claude-code) |
 | native (Unix) | Install command | CONFIRMED | `curl -fsSL https://claude.ai/install.sh \| bash` (`bash -o pipefail -c ...` in CiSetup) | [Claude Code setup](https://code.claude.com/docs/en/setup) |
-| native (Unix) | Version pin | CONFIRMED | `bash -s 2.1.168` pins; the script accepts a version or `latest` / `stable` | [Claude Code setup](https://code.claude.com/docs/en/setup) |
+| native (Unix) | Version pin | CONFIRMED | `bash -s 2.1.350` pins; the script accepts a version or `latest` / `stable` | [Claude Code setup](https://code.claude.com/docs/en/setup) |
 | native (Unix) | Launcher | CONFIRMED | `~/.local/bin/claude`, a symlink into `~/.local/share/claude/versions/` | [Claude Code setup, auto-updates](https://code.claude.com/docs/en/setup) |
 | native (Unix) | Auto-update | CONFIRMED | `DISABLE_AUTOUPDATER=1` stops the background check; `claude install` still works | [Claude Code setup, disable auto-updates](https://code.claude.com/docs/en/setup) |
-| native (Windows) | Install command | CONFIRMED | `irm https://claude.ai/install.ps1 \| iex`; pinned: `& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) 2.1.168` | [Claude Code setup](https://code.claude.com/docs/en/setup) |
+| native (Windows) | Install command | CONFIRMED | `irm https://claude.ai/install.ps1 \| iex`; pinned: `& ([scriptblock]::Create((irm https://claude.ai/install.ps1))) 2.1.350` | [Claude Code setup](https://code.claude.com/docs/en/setup) |
 | native (Windows) | Launcher directory | PARTIAL | `%USERPROFILE%\.local\bin\claude.exe`, from the uninstall instructions. The bootstrap script delegates placement to `claude install`. | [Claude Code setup, uninstall](https://code.claude.com/docs/en/setup) |
 | Homebrew | Cask | CONFIRMED | `brew install --cask claude-code` (stable channel; `claude-code@latest` also exists) | [formulae.brew.sh](https://formulae.brew.sh/cask/claude-code) |
 | Homebrew | Version pin | UNCONFIRMED | No pin syntax is documented; the `@` suffix selects a channel. The registry therefore sets `SupportsVersionPin: false`. | [Cask Cookbook](https://docs.brew.sh/Cask-Cookbook) |
@@ -179,10 +179,10 @@ The fixed first three do not depend on how `PATHEXT` lists them. A native `.exe`
 
 | Agent | Npm package | Windows native binary | Versions checked | Policy |
 | --- | --- | --- | --- | --- |
-| ClaudeCode | `@anthropic-ai/claude-code` | `@anthropic-ai/claude-code-win32-x64`: `claude.exe` at the package root | 2.1.168 (pin), 2.1.307 | `RequireNative` |
-| Copilot | `@github/copilot` (Node loader) | `@github/copilot-win32-x64`: `copilot.exe` | 1.0.114 (pin), 1.0.60, 1.0.102 | `RequireNative` |
-| Codex | `@openai/codex` (Node script) | `@openai/codex-win32-x64`: `vendor\x86_64-pc-windows-msvc\codex\codex.exe` | 0.115.0 (pin), 0.163.0 | `RequireNative` |
-| OpenCode | `@opencode/cli` | `@opencode/cli-windows-x64`: `bin\opencode.exe` (and `-baseline`, `-windows-arm64`) | 2.2.7 (pin) | `PreferNative` with a packaged layout |
+| ClaudeCode | `@anthropic-ai/claude-code` | `@anthropic-ai/claude-code-win32-x64`: `claude.exe` at the package root | 2.1.168, 2.1.307 (pin 2.1.350, layout not re-read) | `RequireNative` |
+| Copilot | `@github/copilot` (Node loader) | `@github/copilot-win32-x64`: `copilot.exe` | 1.0.60, 1.0.102, 1.0.114 (pin 1.0.128, layout not re-read) | `RequireNative` |
+| Codex | `@openai/codex` (Node script) | `@openai/codex-win32-x64`: `vendor\x86_64-pc-windows-msvc\codex\codex.exe` | 0.115.0, 0.163.0 (pin 0.178.0, layout not re-read) | `RequireNative` |
+| OpenCode | `@opencode/cli` | `@opencode/cli-windows-x64`: `bin\opencode.exe` (and `-baseline`, `-windows-arm64`) | 2.2.7 (pin 2.5.1, layout not re-read) | `PreferNative` with a packaged layout |
 | Pi, Omp, QoderCLI, Codebuddy | Node scripts | none found | 1.4.0, 18.12.6, 1.1.76, 2.172.1 | `PreferNative`, script only |
 | Kimi, Hermes, DeepAgents, Kiro, Junie, Dsh, Antigravity, Grok | not npm packages in this registry | not examined | none | `PreferNative`, not examined. Grok is not publicly installable, so CiSetup reports it as skipped and does not install it |
 

@@ -17,7 +17,7 @@ public static class CliInstallRegistry
         new CliInstallDescriptor(
             ProviderName: "ClaudeCode",
             NpmPackage: "@anthropic-ai/claude-code",
-            PinnedVersion: "2.1.168",
+            PinnedVersion: "2.1.350",
             ExecutableCandidates: ["claude", "claude-code"],
             IsPubliclyInstallable: true)
         {
@@ -25,7 +25,7 @@ public static class CliInstallRegistry
             // the top-level bin\claude.exe are unverified; the top-level file is tried last because it is an installer script.
             WindowsExecutablePolicy = CliWindowsExecutablePolicy.RequireNative,
             WindowsExecutableEvidence =
-                "RequireNative. @anthropic-ai/claude-code-win32-x64 holds claude.exe at the package root (pin 2.1.168, current 2.1.307). "
+                "RequireNative. @anthropic-ai/claude-code-win32-x64 holds claude.exe at the package root (checked at 2.1.168 and 2.1.307). "
                 + "The -win32-arm64 name comes from the optional dependencies and its file list was not read. "
                 + "The first npm publish of the platform package is 0.0.0 (2026-04-13); the oldest release that ships the .exe was not established.",
             PackagedBinaryLayout = new CliPackagedBinaryLayout(
@@ -58,14 +58,14 @@ public static class CliInstallRegistry
         new CliInstallDescriptor(
             ProviderName: "Copilot",
             NpmPackage: "@github/copilot",
-            PinnedVersion: "1.0.114",
+            PinnedVersion: "1.0.128",
             ExecutableCandidates: ["copilot"],
             IsPubliclyInstallable: true)
         {
             // @github/copilot is a Node loader; the native copilot.exe is in @github/copilot-win32-x64 (checked at 1.0.60, 1.0.102 and 1.0.114).
             WindowsExecutablePolicy = CliWindowsExecutablePolicy.RequireNative,
             WindowsExecutableEvidence =
-                "RequireNative. @github/copilot-win32-x64 holds copilot.exe at the package root (pin 1.0.114; also checked at 1.0.60 and 1.0.102); the main package is a Node loader. "
+                "RequireNative. @github/copilot-win32-x64 holds copilot.exe at the package root (checked at 1.0.60, 1.0.102 and 1.0.114); the main package is a Node loader. "
                 + "The -win32-arm64 name comes from the optional dependencies and its file list was not read. "
                 + "The first npm publish of the platform package is 1.0.0 (2025-12-16); the oldest release that ships the .exe was not established.",
             PackagedBinaryLayout = new CliPackagedBinaryLayout(
@@ -82,7 +82,7 @@ public static class CliInstallRegistry
         new CliInstallDescriptor(
             ProviderName: "Codex",
             NpmPackage: "@openai/codex",
-            PinnedVersion: "0.115.0",
+            PinnedVersion: "0.178.0",
             ExecutableCandidates: ["codex", "codex-cli"],
             IsPubliclyInstallable: true)
         {
@@ -90,7 +90,7 @@ public static class CliInstallRegistry
             WindowsExecutablePolicy = CliWindowsExecutablePolicy.RequireNative,
             WindowsExecutableEvidence =
                 "RequireNative. @openai/codex-win32-x64 (an alias of @openai/codex@<version>-win32-x64) holds vendor\\x86_64-pc-windows-msvc\\codex\\codex.exe "
-                + "(pin 0.115.0, current 0.163.0); @openai/codex is a Node script. The arm64 triple and package name were not read. "
+                + "(checked at 0.115.0 and 0.163.0); @openai/codex is a Node script. The arm64 triple and package name were not read. "
                 + "The oldest release that ships the .exe was not established (the alias is not a standalone npm package name).",
             PackagedBinaryLayout = new CliPackagedBinaryLayout(
                 MainPackage: "@openai/codex",
@@ -115,14 +115,14 @@ public static class CliInstallRegistry
         new CliInstallDescriptor(
             ProviderName: "OpenCode",
             NpmPackage: "@opencode/cli",
-            PinnedVersion: "2.2.7",
+            PinnedVersion: "2.5.1",
             ExecutableCandidates: ["opencode"],
             IsPubliclyInstallable: true)
         {
             // OpenCode 2 is published as @opencode/cli (the 1.x line stayed on opencode-ai). The main package's bin\opencode.exe is a
             // placeholder that the postinstall script replaces with a link to the platform package, which holds the real binary.
             WindowsExecutableEvidence =
-                "PreferNative with a packaged layout. @opencode/cli-windows-x64 holds bin\\opencode.exe at the pin (2.2.7). The layout comes from "
+                "PreferNative with a packaged layout. @opencode/cli-windows-x64 holds bin\\opencode.exe at 2.2.7. The layout comes from "
                 + "packages/cli/script/pack.ts at v2.2.7 and the optional dependencies; the tarballs were not inspected. "
                 + "-windows-x64-baseline and -windows-arm64 are listed in the same optional dependencies. "
                 + "The supported Windows install routes were not checked, so promotion to RequireNative waits for that.",

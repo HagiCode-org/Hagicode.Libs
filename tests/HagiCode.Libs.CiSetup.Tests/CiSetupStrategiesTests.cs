@@ -30,7 +30,7 @@ public sealed class CiSetupStrategiesTests
         var command = Build(CliInstallKind.Npm, CliPlatform.Linux, ClaudeCode, npmExecutable: "/usr/bin/npm");
 
         command.FileName.ShouldBe("/usr/bin/npm");
-        command.Arguments.ShouldBe(["install", "--global", "@anthropic-ai/claude-code@2.1.168"]);
+        command.Arguments.ShouldBe(["install", "--global", "@anthropic-ai/claude-code@2.1.350"]);
     }
 
     [Test]
@@ -39,7 +39,7 @@ public sealed class CiSetupStrategiesTests
         var command = Build(CliInstallKind.NativeInstaller, CliPlatform.Linux, ClaudeCode);
 
         command.FileName.ShouldBe("bash");
-        command.Arguments[^1].ShouldBe($"curl -fsSL {CiSetupStrategies.NativeUnixInstallerUrl} | bash -s 2.1.168");
+        command.Arguments[^1].ShouldBe($"curl -fsSL {CiSetupStrategies.NativeUnixInstallerUrl} | bash -s 2.1.350");
         command.Arguments.Take(2).ToArray().ShouldBe(["-o", "pipefail"]);
     }
 
@@ -51,13 +51,13 @@ public sealed class CiSetupStrategiesTests
         command.FileName.ShouldBe("powershell");
         command.Arguments.ShouldNotContain("-ExecutionPolicy"); // -Command is not subject to the execution policy
         command.Arguments[^1].ShouldContain(CiSetupStrategies.NativeWindowsInstallerUrl);
-        command.Arguments[^1].ShouldEndWith(" 2.1.168");
+        command.Arguments[^1].ShouldEndWith(" 2.1.350");
     }
 
     [Test]
     public void Native_installer_refuses_a_version_that_is_not_a_plain_semantic_version()
     {
-        var descriptor = new CliInstallDescriptor("Probe", "", "2.1.168; rm -rf /", ["probe"], IsPubliclyInstallable: false)
+        var descriptor = new CliInstallDescriptor("Probe", "", "2.1.350; rm -rf /", ["probe"], IsPubliclyInstallable: false)
         {
             InstallStrategies = [new CliInstallStrategy(CliInstallKind.NativeInstaller, CliPlatform.All, ["~/.local/bin"], SupportsVersionPin: true)],
         };
@@ -86,7 +86,7 @@ public sealed class CiSetupStrategiesTests
 
         command.FileName.ShouldBe("winget");
         command.Arguments.ShouldContain("Anthropic.ClaudeCode");
-        command.Arguments.Skip(command.Arguments.Count - 2).ShouldBe(["--version", "2.1.168"]);
+        command.Arguments.Skip(command.Arguments.Count - 2).ShouldBe(["--version", "2.1.350"]);
     }
 
     [Test]

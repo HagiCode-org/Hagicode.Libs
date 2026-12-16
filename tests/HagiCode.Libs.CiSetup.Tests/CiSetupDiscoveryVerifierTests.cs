@@ -17,7 +17,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ClaudeCode,
             NativeStrategy,
             new CiSetupExpectations(ExpectedVersion: null, ExpectedInstallKind: CliInstallKind.NativeInstaller, RequireWellKnownSource: true),
-            Found(CliDiscoverySource.WellKnownLocation, CliInstallKind.NativeInstaller, "2.1.168"));
+            Found(CliDiscoverySource.WellKnownLocation, CliInstallKind.NativeInstaller, "2.1.350"));
 
         verification.Verdict.ShouldBe(CiSetupVerdict.Passed);
         verification.ExitCode.ShouldBe(0);
@@ -31,7 +31,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ResolvedPath = @"C:\Users\u\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code-win32-x64\claude.EXE",
             Source = CliDiscoverySource.Path,
             InstallKind = CliInstallKind.Npm,
-            Version = "2.1.168",
+            Version = "2.1.350",
             VersionFailure = CliVersionProbeFailure.None
         };
 
@@ -52,7 +52,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ResolvedPath = @"C:\Users\u\AppData\Roaming\npm\claude.cmd",
             Source = CliDiscoverySource.Path,
             InstallKind = CliInstallKind.Npm,
-            Version = "2.1.168",
+            Version = "2.1.350",
             VersionFailure = CliVersionProbeFailure.None
         };
 
@@ -83,7 +83,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ClaudeCode,
             NativeStrategy,
             new CiSetupExpectations(null, CliInstallKind.NativeInstaller, RequireWellKnownSource: true),
-            Found(CliDiscoverySource.Path, CliInstallKind.NativeInstaller, "2.1.168"));
+            Found(CliDiscoverySource.Path, CliInstallKind.NativeInstaller, "2.1.350"));
 
         verification.Verdict.ShouldBe(CiSetupVerdict.NotFound);
     }
@@ -113,10 +113,10 @@ public sealed class CiSetupDiscoveryVerifierTests
             ClaudeCode,
             NativeStrategy,
             new CiSetupExpectations("9.9.9", null, RequireWellKnownSource: false),
-            Found(CliDiscoverySource.Path, CliInstallKind.NativeInstaller, "2.1.168"));
+            Found(CliDiscoverySource.Path, CliInstallKind.NativeInstaller, "2.1.350"));
 
         verification.Verdict.ShouldBe(CiSetupVerdict.VersionMismatch);
-        verification.Summary.ShouldContain("expected 9.9.9, observed 2.1.168");
+        verification.Summary.ShouldContain("expected 9.9.9, observed 2.1.350");
         verification.ExitCode.ShouldBe(5);
     }
 
@@ -126,7 +126,7 @@ public sealed class CiSetupDiscoveryVerifierTests
         var verification = Evaluate(Found(CliDiscoverySource.Path, CliInstallKind.Npm, "2.1.1"), NpmStrategy);
 
         verification.Verdict.ShouldBe(CiSetupVerdict.VersionMismatch);
-        verification.Summary.ShouldContain("expected 2.1.168");
+        verification.Summary.ShouldContain("expected 2.1.350");
     }
 
     [Test]
@@ -145,7 +145,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ClaudeCode,
             NativeStrategy,
             new CiSetupExpectations(null, CliInstallKind.NativeInstaller, RequireWellKnownSource: false),
-            Found(CliDiscoverySource.Path, CliInstallKind.Npm, "2.1.168"));
+            Found(CliDiscoverySource.Path, CliInstallKind.Npm, "2.1.350"));
 
         verification.Verdict.ShouldBe(CiSetupVerdict.InstallKindMismatch);
         verification.Summary.ShouldContain("expected NativeInstaller, observed Npm");
@@ -159,7 +159,7 @@ public sealed class CiSetupDiscoveryVerifierTests
             ClaudeCode,
             NativeStrategy,
             new CiSetupExpectations(null, CliInstallKind.NativeInstaller, RequireWellKnownSource: false),
-            Found(CliDiscoverySource.Path, CliInstallKind.Unknown, "2.1.168"));
+            Found(CliDiscoverySource.Path, CliInstallKind.Unknown, "2.1.350"));
 
         verification.Verdict.ShouldBe(CiSetupVerdict.InstallKindMismatch);
     }

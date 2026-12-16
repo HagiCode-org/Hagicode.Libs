@@ -132,10 +132,10 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 
 | Provider | npm Package | Pinned Version | CI-Covered |
 |----------|-------------|----------------|------------|
-| Claude Code | `@anthropic-ai/claude-code` | 2.1.168 | Yes |
-| Copilot | `@github/copilot` | 1.0.114 | Yes |
-| Codex | `@openai/codex` | 0.115.0 | Yes |
-| OpenCode | `@opencode/cli` | 2.2.7 | No |
+| Claude Code | `@anthropic-ai/claude-code` | 2.1.350 | Yes |
+| Copilot | `@github/copilot` | 1.0.128 | Yes |
+| Codex | `@openai/codex` | 0.178.0 | Yes |
+| OpenCode | `@opencode/cli` | 2.5.1 | No |
 | CodeBuddy | (private) | — | No |
 | Hermes | (private) | — | No |
 | Kimi | (local / explicit validation) | — | No |
@@ -147,7 +147,7 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 
 `CliInstallRegistry` now tracks OpenCode as a publicly installable CLI descriptor:
 
-- npm package: `@opencode/cli@2.2.7` (OpenCode 2.x; see "OpenCode ACP runtime")
+- npm package: `@opencode/cli@2.5.1` (OpenCode 2.x; see "OpenCode ACP runtime")
 - executable candidates: `opencode`
 - public installability: `true`
 
@@ -166,7 +166,7 @@ The descriptor follows the OpenCode 2 install guidance (`npm install -g @opencod
 
 Sign-in is handled by the CLI itself (`opencode auth login`); the provider reports an authentication failure and does not manage credentials.
 
-> Note: the `CliInstallRegistry` descriptor pins `@opencode/cli@2.2.7` (see "OpenCode install metadata" above). The ACP wire in this change was specified against OpenCode 2.4.2, so that pin should be checked when the real-CLI check runs.
+> Note: the `CliInstallRegistry` descriptor pins `@opencode/cli@2.5.1` (see "OpenCode install metadata" above). The ACP wire in this change was specified against OpenCode 2.4.2; the pin is newer, so the real-CLI check should confirm the wire still holds.
 
 ## Claude Code thinking display
 
