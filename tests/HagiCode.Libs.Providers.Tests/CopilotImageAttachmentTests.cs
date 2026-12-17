@@ -8,7 +8,6 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// Copilot requests rewrite process-wide environment variables, so these classes must not overlap with other Copilot tests.
 [NonParallelizable]
 public sealed class CopilotImageAttachmentTests
 {
@@ -93,7 +92,7 @@ public sealed class CopilotImageAttachmentTests
     public async Task ExecuteAsync_text_only_send_carries_no_attachment()
     {
         var factory = new RecordingClientFactory();
-        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator()));
+        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory));
 
         await ReadAllAsync(provider, new CopilotOptions { ExecutablePath = "/custom/copilot" });
 
@@ -104,7 +103,7 @@ public sealed class CopilotImageAttachmentTests
     public async Task ExecuteAsync_fresh_session_sends_each_image_once_as_an_inline_blob_in_order()
     {
         var factory = new RecordingClientFactory();
-        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator()));
+        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory));
 
         await ReadAllAsync(provider, new CopilotOptions
         {
@@ -137,7 +136,7 @@ public sealed class CopilotImageAttachmentTests
     public async Task ExecuteAsync_successful_resume_sends_images_once_after_the_resume()
     {
         var factory = new RecordingClientFactory();
-        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator()));
+        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory));
 
         await ReadAllAsync(provider, new CopilotOptions
         {
@@ -155,7 +154,7 @@ public sealed class CopilotImageAttachmentTests
     public async Task ExecuteAsync_failed_resume_falls_back_to_one_fresh_send_with_images_once()
     {
         var factory = new RecordingClientFactory { ResumeFails = true };
-        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator()));
+        var provider = CreateProvider(new GitHubCopilotSdkGateway(factory));
 
         await ReadAllAsync(provider, new CopilotOptions
         {
@@ -318,7 +317,7 @@ public sealed class CopilotImageAttachmentTests
     public async Task ListModelsAsync_disposes_the_client_when_the_list_fails()
     {
         var factory = new RecordingClientFactory { ListModelsFails = true };
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
         var provider = CreateProvider(gateway);
         var request = provider.BuildSdkRequest(
             new CopilotOptions { ExecutablePath = "/custom/copilot", Model = "vision-model" },
@@ -338,7 +337,7 @@ public sealed class CopilotImageAttachmentTests
         {
             Models = [new CopilotSdkModelInfo("vision-model", true, 2, 1_000, ["image/png"])]
         };
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
         var provider = CreateProvider(gateway);
         var request = provider.BuildSdkRequest(
             new CopilotOptions { ExecutablePath = "/custom/copilot", Model = "vision-model" },

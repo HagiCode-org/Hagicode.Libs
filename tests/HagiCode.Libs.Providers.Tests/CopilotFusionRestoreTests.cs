@@ -4,7 +4,6 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// The gateway tests share the process-wide Copilot environment lease coordinator, so they must not overlap.
 [NonParallelizable]
 public sealed class CopilotFusionRestoreTests
 {
@@ -12,7 +11,7 @@ public sealed class CopilotFusionRestoreTests
     public async Task Restore_compatibility_failure_is_terminal_and_creates_no_fresh_session()
     {
         var factory = new ResumeRefusingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         // A single-model restore reaches ResumeSessionAsync, which reports a Fusion compatibility refusal.
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
@@ -28,7 +27,7 @@ public sealed class CopilotFusionRestoreTests
     {
         var factory = new ResumeRefusingClientFactory(
             new InvalidOperationException("transport wrapper", new InvalidOperationException("[copilot_fusion_unsupported] wrapped refusal.")));
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
             await gateway.CreateRuntimeAsync(CreateRestoreRequest()));

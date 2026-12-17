@@ -10,7 +10,6 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// The gateway tests spawn no processes, but the environment lease coordinator is shared process state.
 [NonParallelizable]
 public sealed class CopilotUserInputTests
 {
@@ -454,7 +453,7 @@ public sealed class CopilotUserInputTests
     public void Permission_handler_is_unchanged_and_never_the_question_bridge()
     {
         var factory = new ScriptedSdkClientFactory(static (_, _) => Task.CompletedTask);
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
 
         _ = gateway.CreateRuntimeAsync(CreateSdkRequest(NoAnswerHandler)).Result;
         _ = gateway.CreateRuntimeAsync(CreateSdkRequest(handler: null)).Result;
@@ -471,7 +470,7 @@ public sealed class CopilotUserInputTests
     public async Task Fresh_resumed_and_resume_failed_sessions_all_register_the_callback()
     {
         var factory = new ScriptedSdkClientFactory(static (_, _) => Task.CompletedTask);
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
 
         await gateway.CreateRuntimeAsync(CreateSdkRequest(NoAnswerHandler));
         await gateway.CreateRuntimeAsync(CreateSdkRequest(NoAnswerHandler, sessionId: "resume-1"));
@@ -489,7 +488,7 @@ public sealed class CopilotUserInputTests
     public void Gateway_without_a_handler_registers_no_callback_on_resume()
     {
         var factory = new ScriptedSdkClientFactory(static (_, _) => Task.CompletedTask);
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
 
         _ = gateway.CreateRuntimeAsync(CreateSdkRequest(handler: null, sessionId: "resume-1")).Result;
 
@@ -504,7 +503,7 @@ public sealed class CopilotUserInputTests
             await session.AskAsync("Pick?", ["a", "b"], allowFreeform: false, requestId: "request-1", toolCallId: "tool-1");
             session.Emit(TextEvent("done"));
         });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             async (question, _) =>
             {
@@ -529,7 +528,7 @@ public sealed class CopilotUserInputTests
             await session.AskAsync("Pick?", ["a"], allowFreeform: false, requestId: "request-1", toolCallId: "tool-1");
             await Task.Delay(Timeout.Infinite, token);
         });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             (question, _) => Task.FromResult<CopilotUserInputResponse?>(Answer(question.Question, "a")),
             timeout: TimeSpan.FromSeconds(30),
@@ -546,7 +545,7 @@ public sealed class CopilotUserInputTests
     public async Task Request_deadline_still_applies_when_no_question_is_pending()
     {
         var factory = new ScriptedSdkClientFactory(static (_, token) => Task.Delay(Timeout.Infinite, token));
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             NoAnswerHandler,
             timeout: TimeSpan.FromMilliseconds(300),
@@ -567,7 +566,7 @@ public sealed class CopilotUserInputTests
             await session.AskAsync("Pick?", ["a"], allowFreeform: false, requestId: "request-1", toolCallId: "tool-1");
             session.Emit(TextEvent("continued"));
         });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             static async (_, token) =>
             {
@@ -592,7 +591,7 @@ public sealed class CopilotUserInputTests
             await asked;
             session.Emit(TextEvent("continued"));
         });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             static async (_, token) =>
             {
@@ -619,7 +618,7 @@ public sealed class CopilotUserInputTests
         {
             await session.AskAsync("Pick?", ["a"], allowFreeform: false, requestId: "request-1", toolCallId: "tool-1");
         });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator(), TimeSpan.FromMilliseconds(50));
+        var gateway = new GitHubCopilotSdkGateway(factory, TimeSpan.FromMilliseconds(50));
         var request = CreateSdkRequest(
             async (_, token) =>
             {

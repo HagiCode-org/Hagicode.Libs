@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -12,14 +11,12 @@ namespace HagiCode.Libs.Providers.Copilot;
 internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
 {
     private static readonly TimeSpan IdleCancellationGracePeriod = TimeSpan.FromSeconds(10);
-    private static readonly CopilotSdkEnvironmentLeaseCoordinator SharedEnvironmentLeaseCoordinator = new();
     private static readonly TimeSpan ResumeRetryBaseDelay = TimeSpan.FromSeconds(2);
     private static readonly int ResumeRetryMaxAttempts = 3;
 
     private static readonly TimeSpan DefaultIdleWatchdogInterval = TimeSpan.FromSeconds(5);
 
     private readonly ICopilotSdkClientFactory _clientFactory;
-    private readonly CopilotSdkEnvironmentLeaseCoordinator _environmentLeaseCoordinator;
     private readonly TimeSpan _idleWatchdogInterval;
     private readonly CliProcessManager? _processManager;
 
@@ -29,18 +26,16 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
     }
 
     internal GitHubCopilotSdkGateway(CliProcessManager? processManager)
-        : this(new GitHubCopilotSdkClientFactory(), SharedEnvironmentLeaseCoordinator, processManager: processManager)
+        : this(new GitHubCopilotSdkClientFactory(), processManager: processManager)
     {
     }
 
     internal GitHubCopilotSdkGateway(
         ICopilotSdkClientFactory clientFactory,
-        CopilotSdkEnvironmentLeaseCoordinator environmentLeaseCoordinator,
         TimeSpan? idleWatchdogInterval = null,
         CliProcessManager? processManager = null)
     {
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
-        _environmentLeaseCoordinator = environmentLeaseCoordinator ?? throw new ArgumentNullException(nameof(environmentLeaseCoordinator));
         _processManager = processManager;
         _idleWatchdogInterval = idleWatchdogInterval ?? DefaultIdleWatchdogInterval;
     }
@@ -53,13 +48,12 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
         using var startupCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         startupCancellationTokenSource.CancelAfter(request.StartupTimeout);
 
-        var environmentLease = await _environmentLeaseCoordinator.AcquireAsync(request, cancellationToken).ConfigureAwait(false);
         ICopilotSdkClient? client = null;
         CopilotPendingQuestions? pendingQuestions = null;
         OwnedCopilotCli? ownedCli = null;
         try
         {
-            // A run of a session with no CliUrl gets its own headless CLI, started after the lease so it sees the lease's overrides.
+            // Each session run gets its own headless CLI with an isolated launch environment.
             if (request.CliUrl is null && request.OwnerSessionId is not null)
             {
                 ownedCli = await OwnedCopilotCli.StartAsync(
@@ -69,7 +63,8 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                         request.CliArgs,
                         request.OwnerSessionId,
                         request.StartupTimeout,
-                        startupCancellationTokenSource.Token)
+                        startupCancellationTokenSource.Token,
+                        request.EnvironmentVariables)
                     .ConfigureAwait(false);
             }
 
@@ -120,7 +115,7 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                     SessionId: session.SessionId);
             }
 
-            return new PooledCopilotSdkRuntime(client, session, environmentLease, lifecycleEvent, pendingQuestions, _idleWatchdogInterval, ownedCli);
+            return new PooledCopilotSdkRuntime(client, session, lifecycleEvent, pendingQuestions, _idleWatchdogInterval, ownedCli);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && startupCancellationTokenSource.IsCancellationRequested)
         {
@@ -135,7 +130,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 await ownedCli.DisposeAsync().ConfigureAwait(false);
             }
 
-            await environmentLease.DisposeAsync().ConfigureAwait(false);
             throw new InvalidOperationException(
                 NormalizeFailureMessage(rawMessage: null, startupTimedOut: true, startupTimeout: request.StartupTimeout),
                 ex);
@@ -153,7 +147,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 await ownedCli.DisposeAsync().ConfigureAwait(false);
             }
 
-            await environmentLease.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -248,7 +241,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
         using var startupCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         startupCancellationTokenSource.CancelAfter(request.StartupTimeout);
 
-        var environmentLease = await _environmentLeaseCoordinator.AcquireAsync(request, cancellationToken).ConfigureAwait(false);
         ICopilotSdkClient? client = null;
         try
         {
@@ -261,8 +253,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
             {
                 await client.DisposeAsync().ConfigureAwait(false);
             }
-
-            await environmentLease.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -525,10 +515,7 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
             Runtime = RuntimeConnection.ForSpawnedStdio(
                 path: string.IsNullOrWhiteSpace(request.CliPath) ? null : request.CliPath,
                 args: [.. request.CliArgs],
-                // Supply the complete environment after the request lease applies its overrides.
-                environment: Environment.GetEnvironmentVariables()
-                    .Cast<DictionaryEntry>()
-                    .ToDictionary(static entry => (string)entry.Key, static entry => (string)entry.Value!, StringComparer.Ordinal),
+                environment: CopilotProcessEnvironment.Create(request.EnvironmentVariables),
                 workingDirectory: request.WorkingDirectory),
             GitHub = new ClientGitHubOptions { UseLoggedInUser = request.UseLoggedInUser }
         };
@@ -805,7 +792,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
     private sealed class PooledCopilotSdkRuntime(
         ICopilotSdkClient client,
         ICopilotSdkSession session,
-        IAsyncDisposable environmentLease,
         CopilotSdkStreamEvent lifecycleEvent,
         CopilotPendingQuestions? pendingQuestions,
         TimeSpan idleWatchdogInterval,
@@ -1029,14 +1015,6 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 catch
                 {
                 }
-            }
-
-            try
-            {
-                await environmentLease.DisposeAsync().ConfigureAwait(false);
-            }
-            catch
-            {
             }
         }
 

@@ -53,6 +53,40 @@ public sealed class CopilotOwnedCliTests
     }
 
     [Test]
+    public async Task Owned_clis_receive_separate_run_environments_without_changing_parent_environment()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("The fake Copilot CLI is a POSIX shell script.");
+        }
+
+        var directory = CreateScriptDirectory();
+        var baseline = Environment.GetEnvironmentVariable("HAGI_SESSION_ID");
+        try
+        {
+            var executable = Path.Combine(directory, "copilot-env.sh");
+            await File.WriteAllTextAsync(executable,
+                "#!/bin/sh\nprintf '%s' \"$HAGI_SESSION_ID\" > \"$HAGI_SESSION_ID.env\"\necho 'CLI server listening on port 47996'\n/bin/sleep 60\n");
+            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            await using var first = await OwnedCopilotCli.StartAsync(
+                null, executable, directory, [], "owner-a", TimeSpan.FromSeconds(10), CancellationToken.None,
+                new Dictionary<string, string?> { ["HAGI_SESSION_ID"] = "run-a", ["PATH"] = null });
+            await using var second = await OwnedCopilotCli.StartAsync(
+                null, executable, directory, [], "owner-b", TimeSpan.FromSeconds(10), CancellationToken.None,
+                new Dictionary<string, string?> { ["HAGI_SESSION_ID"] = "run-b" });
+
+            (await File.ReadAllTextAsync(Path.Combine(directory, "run-a.env"))).ShouldBe("run-a");
+            (await File.ReadAllTextAsync(Path.Combine(directory, "run-b.env"))).ShouldBe("run-b");
+            Environment.GetEnvironmentVariable("HAGI_SESSION_ID").ShouldBe(baseline);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task Owned_cli_without_an_owner_session_is_not_registered_but_is_still_stopped_on_dispose()
     {
         if (OperatingSystem.IsWindows())

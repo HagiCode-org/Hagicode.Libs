@@ -77,7 +77,8 @@ internal sealed class OwnedCopilotCli : IAsyncDisposable
         IReadOnlyList<string> cliArgs,
         string? ownerSessionId,
         TimeSpan startupTimeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string?>? environmentVariables = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
         ArgumentNullException.ThrowIfNull(cliArgs);
@@ -108,7 +109,16 @@ internal sealed class OwnedCopilotCli : IAsyncDisposable
             startInfo.ArgumentList.Add(arg);
         }
 
-        // The child inherits the caller's environment, which already carries the environment lease's overrides.
+        if (environmentVariables is not null)
+        {
+            var environment = CopilotProcessEnvironment.Create(environmentVariables);
+            startInfo.Environment.Clear();
+            foreach (var (key, value) in environment)
+            {
+                startInfo.Environment[key] = value;
+            }
+        }
+
         startInfo.Environment[ConnectionTokenVariableName] = connectionToken;
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };

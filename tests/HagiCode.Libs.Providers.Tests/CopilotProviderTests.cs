@@ -12,8 +12,7 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// Copilot requests rewrite process-wide environment variables (including PATH), so classes that
-// spawn child processes must not run alongside them.
+// Some discovery tests temporarily change the parent process environment.
 [NonParallelizable]
 public sealed class CopilotProviderTests
 {
@@ -1181,8 +1180,7 @@ public sealed class CopilotProviderTests
     public async Task CreateRuntime_falls_back_to_fresh_session_on_non_auth_resume_failure_without_token()
     {
         var gateway = new GitHubCopilotSdkGateway(
-            new ThrowingResumeStubClientFactory("Request session.resume failed with message: session not found"),
-            new CopilotSdkEnvironmentLeaseCoordinator());
+            new ThrowingResumeStubClientFactory("Request session.resume failed with message: session not found"));
         var provider = CreateProvider(gateway: gateway);
 
         var messages = new List<CliMessage>();
@@ -1202,8 +1200,7 @@ public sealed class CopilotProviderTests
     {
         var gateway = new GitHubCopilotSdkGateway(
             new ThrowingResumeStubClientFactory(
-                "Request session.resume failed with message: Authentication failed: Failed to fetch GitHub CLI user login"),
-            new CopilotSdkEnvironmentLeaseCoordinator());
+                "Request session.resume failed with message: Authentication failed: Failed to fetch GitHub CLI user login"));
         var provider = CreateProvider(gateway: gateway);
 
         var messages = new List<CliMessage>();
@@ -1228,8 +1225,7 @@ public sealed class CopilotProviderTests
     {
         var gateway = new GitHubCopilotSdkGateway(
             new ThrowingResumeStubClientFactory(
-                "Request session.resume failed with message: Authentication failed: Failed to fetch GitHub CLI user login: network fetch failed"),
-            new CopilotSdkEnvironmentLeaseCoordinator());
+                "Request session.resume failed with message: Authentication failed: Failed to fetch GitHub CLI user login: network fetch failed"));
         var provider = CreateProvider(gateway: gateway);
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
@@ -1485,8 +1481,7 @@ public sealed class CopilotProviderTests
                 {
                     await sync.SignalAndWaitAsync(cancellationToken);
                     context.EmitText($"reply:{context.Prompt}");
-                }),
-            new CopilotSdkEnvironmentLeaseCoordinator());
+                }));
         var provider = CreateProvider(gateway: gateway);
 
         var firstExecution = ReadExecutionMessagesAsync(
@@ -1534,56 +1529,69 @@ public sealed class CopilotProviderTests
     }
 
     [Test]
-    public async Task CreateRuntimeAsync_serializes_incompatible_environment_overrides_and_restores_baseline_after_disposal()
+    public async Task CreateRuntimeAsync_allows_different_run_environments_without_changing_parent_environment()
+    {
+        const string variableName = "HAGICODE_COPILOT_ISOLATION_TEST_ENV";
+        var baseline = Environment.GetEnvironmentVariable(variableName);
+        var factory = new ControlledCopilotSdkClientFactory(
+            promptHandler: (context, _) =>
+            {
+                context.EmitText(context.Prompt);
+                return Task.CompletedTask;
+            });
+        var gateway = new GitHubCopilotSdkGateway(factory);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await using var first = await gateway.CreateRuntimeAsync(
+            CreateSdkRequest("first", variableName, "A"), cancellation.Token);
+        await using var second = await gateway.CreateRuntimeAsync(
+            CreateSdkRequest("second", variableName, "B"), cancellation.Token);
+
+        factory.CreateInvocations.Count.ShouldBe(2);
+        var firstConnection = factory.CreateInvocations[0].ClientOptions.Runtime.ShouldBeOfType<SpawnedStdioRuntimeConnection>();
+        var secondConnection = factory.CreateInvocations[1].ClientOptions.Runtime.ShouldBeOfType<SpawnedStdioRuntimeConnection>();
+        firstConnection.Environment.ShouldNotBeNull()[variableName].ShouldBe("A");
+        secondConnection.Environment.ShouldNotBeNull()[variableName].ShouldBe("B");
+        Environment.GetEnvironmentVariable(variableName).ShouldBe(baseline);
+    }
+
+    [Test]
+    public async Task CreateRuntimeAsync_streams_different_environments_concurrently_and_keeps_replies_isolated()
     {
         const string variableName = "HAGICODE_COPILOT_GATEWAY_TEST_ENV";
-        var originalValue = Environment.GetEnvironmentVariable(variableName);
-        var firstPromptStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowFirstPromptToFinish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var baseline = Environment.GetEnvironmentVariable(variableName);
+        var sync = new ConcurrentSendSynchronizer(expectedParticipants: 2);
         var factory = new ControlledCopilotSdkClientFactory(
             observedEnvironmentKeys: [variableName],
             promptHandler: async (context, cancellationToken) =>
             {
-                if (string.Equals(context.ObservedEnvironment[variableName], "A", StringComparison.Ordinal))
-                {
-                    firstPromptStarted.TrySetResult(true);
-                    await allowFirstPromptToFinish.Task.WaitAsync(cancellationToken);
-                }
-
+                await sync.SignalAndWaitAsync(cancellationToken);
                 context.EmitText($"env:{context.ObservedEnvironment[variableName]}");
             });
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var firstRequest = CreateSdkRequest("first", variableName, "A");
+        var secondRequest = CreateSdkRequest("second", variableName, "B");
+        await using var first = await gateway.CreateRuntimeAsync(firstRequest, cancellation.Token);
+        await using var second = await gateway.CreateRuntimeAsync(secondRequest, cancellation.Token);
+        var firstReply = new List<string>();
+        var secondReply = new List<string>();
 
-        Environment.SetEnvironmentVariable(variableName, "baseline");
-        try
+        await Task.WhenAll(DrainAsync(first, firstRequest, firstReply), DrainAsync(second, secondRequest, secondReply));
+
+        sync.MaxConcurrentCalls.ShouldBe(2);
+        firstReply.ShouldContain("env:A");
+        secondReply.ShouldContain("env:B");
+        Environment.GetEnvironmentVariable(variableName).ShouldBe(baseline);
+
+        async Task DrainAsync(ICopilotSdkRuntime runtime, CopilotSdkRequest request, List<string> reply)
         {
-            var firstRuntime = await gateway.CreateRuntimeAsync(CreateSdkRequest("first", variableName, "A"));
-            var firstDrain = DrainRuntimeAsync(firstRuntime, CreateSdkRequest("first", variableName, "A"));
-            await firstPromptStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-            var secondRuntimeTask = gateway.CreateRuntimeAsync(CreateSdkRequest("second", variableName, "B"));
-            await Task.Delay(200);
-
-            factory.CreateInvocations.Count.ShouldBe(1);
-            factory.CreateInvocations[0].ObservedEnvironment[variableName].ShouldBe("A");
-            Environment.GetEnvironmentVariable(variableName).ShouldBe("A");
-
-            allowFirstPromptToFinish.TrySetResult(true);
-            await firstDrain;
-            await firstRuntime.DisposeAsync();
-
-            var secondRuntime = await secondRuntimeTask.WaitAsync(TimeSpan.FromSeconds(5));
-            await DrainRuntimeAsync(secondRuntime, CreateSdkRequest("second", variableName, "B"));
-            await secondRuntime.DisposeAsync();
-
-            factory.CreateInvocations.Count.ShouldBe(2);
-            factory.CreateInvocations[0].ObservedEnvironment[variableName].ShouldBe("A");
-            factory.CreateInvocations[1].ObservedEnvironment[variableName].ShouldBe("B");
-            Environment.GetEnvironmentVariable(variableName).ShouldBe("baseline");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(variableName, originalValue);
+            await foreach (var item in runtime.SendPromptAsync(request, cancellation.Token))
+            {
+                if (item.Content is not null)
+                {
+                    reply.Add(item.Content);
+                }
+            }
         }
     }
 
@@ -1594,7 +1602,7 @@ public sealed class CopilotProviderTests
             new IOException(
                 "Communication error with Copilot CLI: Request session.resume failed with message: No authentication info available",
                 new InvalidOperationException("Request session.resume failed with message: No authentication info available")));
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
         var request = new CopilotSdkRequest(
             Prompt: "continue",
             Model: null,
@@ -2234,11 +2242,12 @@ public sealed class CopilotProviderTests
 
         public ICopilotSdkClient Create(CopilotClientOptions options)
         {
+            var environment = (options.Runtime as SpawnedStdioRuntimeConnection)?.Environment;
             var invocation = new CreateInvocation(
                 options,
                 _observedEnvironmentKeys.ToDictionary(
                     static key => key,
-                    static key => Environment.GetEnvironmentVariable(key),
+                    key => environment is not null && environment.TryGetValue(key, out var value) ? value : null,
                     StringComparer.Ordinal));
             CreateInvocations.Add(invocation);
 

@@ -49,7 +49,7 @@ internal static class CopilotFusionCompatibility
         => string.Equals(model, "fusion", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Validates Fusion intent before any client, environment lease or session operation.
+    /// Validates Fusion intent before any client, process or session operation.
     /// Omitted tiers use the runtime's native create/resume semantics; an explicit reset remains unsupported.
     /// </summary>
     internal static void ThrowIfGatewayCannotApply(CopilotSdkRequest request)

@@ -6,7 +6,6 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// The gateway tests share the process-wide Copilot environment lease coordinator, so they must not overlap.
 [NonParallelizable]
 public sealed class CopilotFusionGatewayTests
 {
@@ -48,7 +47,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_maps_each_fusion_tier_into_native_create_configuration(CopilotFusionTier? tier)
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         await using var runtime = await gateway.CreateRuntimeAsync(CreateRequest("fusion", tier: tier));
 
@@ -67,7 +66,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_maps_each_fusion_tier_into_native_resume_configuration(CopilotFusionTier? tier)
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         await using var runtime = await gateway.CreateRuntimeAsync(CreateRequest("fusion", tier: tier, sessionId: "restore-me"));
 
@@ -104,7 +103,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_rejects_explicit_fusion_tier_reset_before_any_session_operation()
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
             await gateway.CreateRuntimeAsync(CreateRequest("fusion", explicitlyUnset: true, sessionId: "restore-me")));
@@ -119,7 +118,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_rejects_undefined_fusion_tier_as_invalid_input(int value)
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
             await gateway.CreateRuntimeAsync(CreateRequest("fusion", tier: (CopilotFusionTier)value)));
@@ -132,7 +131,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_rejects_concrete_fusion_tier_with_a_single_model_as_invalid_input()
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () =>
             await gateway.CreateRuntimeAsync(CreateRequest("gpt-5", tier: CopilotFusionTier.High)));
@@ -145,7 +144,7 @@ public sealed class CopilotFusionGatewayTests
     public async Task CreateRuntime_single_model_without_fusion_intent_sends_no_fusion_configuration()
     {
         var factory = new CountingClientFactory();
-        var gateway = new GitHubCopilotSdkGateway(factory, new CopilotSdkEnvironmentLeaseCoordinator());
+        var gateway = new GitHubCopilotSdkGateway(factory);
 
         var explicitSessionToken = Guid.NewGuid().ToString();
         var inheritedPath = Environment.GetEnvironmentVariable("PATH");

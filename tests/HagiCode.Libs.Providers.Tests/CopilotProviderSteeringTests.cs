@@ -10,7 +10,6 @@ using Shouldly;
 
 namespace HagiCode.Libs.Providers.Tests;
 
-// Copilot requests rewrite process-wide environment variables, so these classes must not overlap with other Copilot tests.
 [NonParallelizable]
 public sealed class CopilotProviderSteeringTests
 {
@@ -323,7 +322,7 @@ public sealed class CopilotProviderSteeringTests
             _provider = new CopilotProvider(
                 new StubExecutableResolver(),
                 new CliProcessManager(),
-                new GitHubCopilotSdkGateway(Factory, new CopilotSdkEnvironmentLeaseCoordinator()),
+                new GitHubCopilotSdkGateway(Factory),
                 new EmptyRuntimeEnvironmentResolver());
         }
 
