@@ -87,6 +87,10 @@ var poolDefaults = serviceProvider.GetRequiredService<CliProviderPoolConfigurati
 - `hermes` -> `hermes-cli`
 - `pi` -> `pi-cli`
 
+### Copilot tool calls
+
+The `tool.started` message includes `tool_call_id`, `tool_name`, and `arguments`. `arguments` carries the JSON from the SDK's tool-start event, or `null` when the SDK does not supply it. Match the subsequent `tool.completed` message by `tool_call_id` to update the call's status and show its result.
+
 ### Copilot Fusion compatibility
 
 The provider uses `Microsoft.Copilot.SDK` `2.0.1` with Copilot CLI protocol v4. Copilot CLI `1.0.128` is the pinned runtime version (it reports protocol v4). The native Fusion field for create and resume is `GitHub.Capi.FusionTier`. The official [Copilot CLI model-selection guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/choose-a-model) documents `fusion` with `--fusion-tier standard|high|max`.
