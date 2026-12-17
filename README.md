@@ -290,6 +290,8 @@ await foreach (var message in copilot.ExecuteAsync(options, "Reply with exactly 
 
 Set `SessionId` when you want provider-native Copilot resume semantics. The provider first attempts SDK resume for that id, falls back to creating a new session pinned to the requested id when nothing persisted yet, and emits `session.started` or `session.resumed` messages accordingly. Requests without `SessionId` stay anonymous and still create a fresh SDK runtime on every attempt. Legacy `PoolSettings` values are ignored for compatibility.
 
+Copilot launch environments are isolated per child process: runtime environment values and `CopilotOptions.EnvironmentVariables` override inherited values, and a null override removes the variable from the child. The provider does not rewrite the host process environment or serialize turns with different environments. Session-owned headless processes and SDK-spawned stdio processes both receive these launch environments; an attached `CliUrl` process keeps the environment it was started with.
+
 Copilot image attachments are passed in `CopilotOptions.Images` as `CopilotImageAttachment` values (media type, bytes and an optional file name). The list is empty by default, and an empty list leaves the send unchanged. The images travel as inline `UserMessageAttachmentBlob` entries on the one `SendAndWaitAsync` call of a run, whether the session is fresh, resumed, or created after a failed resume. Session creation and resume configuration never carry images.
 
 - `CopilotProvider` validates every image before any SDK client or process starts. A null entry, empty data, or a media type that does not start with `image/` throws an `InvalidOperationException` that names the position and the media type, never the bytes.
