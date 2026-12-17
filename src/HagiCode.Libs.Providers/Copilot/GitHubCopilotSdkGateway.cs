@@ -416,7 +416,8 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                     CopilotSdkStreamEventType.ToolExecutionStart,
                     SessionId: sessionId,
                     ToolName: FirstNonEmpty(toolStartEvent.Data.ToolName, toolStartEvent.Data.McpToolName),
-                    ToolCallId: toolStartEvent.Data.ToolCallId));
+                    ToolCallId: toolStartEvent.Data.ToolCallId,
+                    ToolArguments: toolStartEvent.Data.Arguments));
                 break;
 
             case ToolExecutionCompleteEvent toolCompleteEvent:

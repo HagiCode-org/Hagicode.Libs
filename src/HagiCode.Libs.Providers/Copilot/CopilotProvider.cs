@@ -622,6 +622,7 @@ public class CopilotProvider : ICliProvider<CopilotOptions>, ICopilotModelCapabi
                     ["session_id"] = sessionId,
                     ["tool_name"] = eventData.ToolName,
                     ["tool_call_id"] = eventData.ToolCallId,
+                    ["arguments"] = eventData.ToolArguments,
                     ["parent_tool_use_id"] = eventData.ParentToolUseId,
                     ["source_tracked"] = eventData.SourceTracked
                 }),

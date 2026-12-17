@@ -649,12 +649,23 @@ public sealed class CopilotProviderTests
     [Test]
     public async Task ExecuteAsync_normalizes_sdk_stream_events_into_cli_messages()
     {
+        var toolStart = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new ToolExecutionStartEvent
+            {
+                Data = new ToolExecutionStartData
+                {
+                    ToolName = "grep",
+                    ToolCallId = "tool-1",
+                    Arguments = JsonSerializer.SerializeToElement(new { pattern = "needle", paths = new[] { "src", "tests" } })
+                }
+            },
+            sawDelta: false).Events.ShouldHaveSingleItem();
         var provider = CreateProvider(gateway: new StubCopilotSdkGateway(
         [
             new CopilotSdkStreamEvent(CopilotSdkStreamEventType.TextDelta, Content: "pong"),
             new CopilotSdkStreamEvent(CopilotSdkStreamEventType.ReasoningDelta, Content: "thinking", ReasoningId: "reasoning-1"),
             new CopilotSdkStreamEvent(CopilotSdkStreamEventType.StreamingDelta, TotalResponseSizeBytes: 2048d),
-            new CopilotSdkStreamEvent(CopilotSdkStreamEventType.ToolExecutionStart, ToolName: "grep", ToolCallId: "tool-1"),
+            toolStart,
             new CopilotSdkStreamEvent(CopilotSdkStreamEventType.ToolExecutionEnd, Content: "completed successfully", ToolName: "grep", ToolCallId: "tool-1"),
             new CopilotSdkStreamEvent(CopilotSdkStreamEventType.Completed)
         ]));
@@ -692,6 +703,9 @@ public sealed class CopilotProviderTests
         messages[4].Content.GetProperty("total_response_size_bytes").GetDouble().ShouldBe(2048d);
         messages[5].Content.GetProperty("tool_name").GetString().ShouldBe("grep");
         messages[5].Content.GetProperty("session_id").GetString().ShouldBe("copilot-session-1");
+        var arguments = messages[5].Content.GetProperty("arguments");
+        arguments.GetProperty("pattern").GetString().ShouldBe("needle");
+        arguments.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["src", "tests"]);
         messages[6].Content.GetProperty("failed").GetBoolean().ShouldBeFalse();
         messages[7].Content.GetProperty("status").GetString().ShouldBe("completed");
         messages[7].Content.GetProperty("session_id").GetString().ShouldBe("copilot-session-1");

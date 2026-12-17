@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace HagiCode.Libs.Providers.Copilot;
 
 internal enum CopilotSdkStreamEventType
@@ -37,4 +39,5 @@ internal sealed record CopilotSdkStreamEvent(
     IReadOnlyList<string>? Choices = null,
     bool AllowFreeform = false,
     string? ParentToolUseId = null,
-    bool SourceTracked = false);
+    bool SourceTracked = false,
+    JsonElement? ToolArguments = null);
