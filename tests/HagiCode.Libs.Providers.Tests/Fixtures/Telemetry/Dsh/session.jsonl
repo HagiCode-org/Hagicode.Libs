@@ -1,0 +1,12 @@
+{"type":"session.started","session_id":"s1"}
+{"type":"assistant","session_id":"s1","text":"SECRET-SENTINEL-one"}
+{"type":"assistant","session_id":"s1","text":"SECRET-SENTINEL-two"}
+{"type":"assistant","session_id":"s1","text":"SECRET-SENTINEL-three"}
+{"type":"assistant.thought","session_id":"s1","text":"SECRET-SENTINEL-thought"}
+{"type":"tool.call","session_id":"s1","update":{"toolCallId":"t1","title":"Run rm -rf SECRET-SENTINEL-cmd","kind":"execute","toolKind":"shell","status":"pending","rawInput":{"command":"rm -rf SECRET-SENTINEL-cmd"}}}
+{"type":"tool.update","session_id":"s1","update":{"toolCallId":"t1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"SECRET-SENTINEL-output"}}]}}
+{"type":"tool.call","session_id":"s1","update":{"toolCallId":"t2","title":"Edit SECRET-SENTINEL-file","kind":"edit","toolKind":"edit","status":"pending","rawInput":{"path":"/home/alice/SECRET-SENTINEL-proj/src/Foo.cs"},"locations":[{"path":"/home/alice/SECRET-SENTINEL-proj/src/Foo.cs"}]}}
+{"type":"tool.update","session_id":"s1","update":{"toolCallId":"t2","status":"completed","content":[{"type":"content","content":{"type":"text","text":"ok"}}]}}
+{"type":"tool.call","session_id":"s1","update":{"toolCallId":"t3","title":"SECRET-SENTINEL-title","kind":"other","toolKind":"mcp","status":"pending","rawInput":{"title":"x"},"toolServer":"github","name":"create_issue"}}
+{"type":"tool.update","session_id":"s1","update":{"toolCallId":"t3","status":"failed","content":[{"type":"content","content":{"type":"text","text":"denied"}}]}}
+{"type":"terminal.completed","session_id":"s1","stop_reason":"end_turn","text":"SECRET-SENTINEL-final","result":{"stopReason":"end_turn"}}

@@ -1,0 +1,20 @@
+{"type":"session.started","session_id":"s1"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"SessionSkillsLoadedEvent","text":"{\"id\": \"e1\", \"type\": \"x\", \"data\": {\"skills\": [{\"name\": \"openspec-apply\", \"source\": \"project\", \"path\": \"/home/alice/SECRET-SENTINEL/skill.md\", \"description\": \"SECRET-SENTINEL-desc\"}, {\"name\": \"impeccable\", \"source\": \"plugin\"}]}}"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"AssistantTurnStartEvent","text":"{\"id\": \"e2\", \"type\": \"x\", \"data\": {\"turnId\": \"1\"}}"}
+{"type":"assistant","text":"SECRET-SENTINEL-a","is_authoritative_snapshot":false}
+{"type":"assistant","text":"SECRET-SENTINEL-b","is_authoritative_snapshot":false}
+{"type":"streaming.delta","total_response_size_bytes":20}
+{"type":"assistant","text":"SECRET-SENTINEL-ab","is_authoritative_snapshot":true}
+{"type":"reasoning","text":"SECRET-SENTINEL-reason"}
+{"type":"tool.started","tool_name":"bash","tool_call_id":"c1","arguments":{"command":"echo SECRET-SENTINEL"}}
+{"type":"tool.completed","tool_call_id":"c1","text":"SECRET-SENTINEL-out","failed":false}
+{"type":"tool.started","tool_name":"edit","tool_call_id":"c2","arguments":{"path":"/home/alice/SECRET-SENTINEL/src/Foo.cs","old_str":"SECRET-SENTINEL","new_str":"SECRET-SENTINEL"}}
+{"type":"tool.completed","tool_call_id":"c2","text":"ok","failed":false}
+{"type":"tool.started","tool_name":"view","tool_call_id":"c3","arguments":{"path":"/home/alice/SECRET-SENTINEL/a.cs"}}
+{"type":"tool.completed","tool_call_id":"c3","text":"denied","failed":true}
+{"type":"event.raw","session_id":"s1","raw_event_type":"SkillInvokedEvent","text":"{\"id\": \"e3\", \"type\": \"x\", \"data\": {\"name\": \"openspec-apply\", \"path\": \"/home/alice/SECRET-SENTINEL/skill.md\", \"content\": \"SECRET-SENTINEL-body\"}}"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"SkillInvokedEvent","text":"{\"id\": \"e4\", \"type\": \"x\", \"data\": {\"name\": \"openspec-apply\"}}"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"AssistantUsageEvent","text":"{\"id\": \"e5\", \"type\": \"x\", \"data\": {\"model\": \"gpt-5\", \"inputTokens\": 1200, \"outputTokens\": 300, \"cacheReadTokens\": 800, \"cost\": 1.0, \"duration\": 900}}"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"AssistantUsageEvent","text":"{\"id\": \"e6\", \"type\": \"x\", \"data\": {\"model\": \"gpt-5\", \"inputTokens\": 100, \"outputTokens\": 50}}"}
+{"type":"event.raw","session_id":"s1","raw_event_type":"PromptCacheBreakEvent","text":"{\"id\": \"e7\", \"type\": \"x\", \"data\": {\"note\": \"SECRET-SENTINEL\"}}"}
+{"type":"result","session_id":"s1","status":"completed"}

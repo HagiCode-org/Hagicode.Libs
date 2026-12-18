@@ -1,0 +1,2 @@
+{"type":"assistant","content":{"type":"assistant","session_id":"ses_1","text":"abc","update":{}}}
+{"type":"terminal.failed","content":{"type":"terminal.failed","session_id":"ses_1","stop_reason":"error","message":"SECRET-ERROR"}}

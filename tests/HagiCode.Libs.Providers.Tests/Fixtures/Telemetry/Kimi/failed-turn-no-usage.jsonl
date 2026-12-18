@@ -1,0 +1,3 @@
+{"fixtureHeader": {"provenance": "synthetic", "format": "acp-turn", "source": "synthetic ACP v1 session/update frames with sentinel text; replayed through the provider's own mapper", "sentinels": ["SENTINEL-TEXT", "SENTINEL-CMD", "SENTINEL-OUT", "SENTINEL-DIFF", "sentinel/secret"]}}
+{"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture-session-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "oops"}}}}
+{"promptResult": {"stopReason": "error"}}

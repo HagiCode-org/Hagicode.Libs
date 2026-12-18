@@ -19,6 +19,8 @@ using HagiCode.Libs.Providers.OpenCode;
 using HagiCode.Libs.Providers.Omp;
 using HagiCode.Libs.Providers.Pi;
 using HagiCode.Libs.Providers.Pooling;
+using HagiCode.Libs.Providers.Telemetry;
+using HagiCode.Libs.Core.Telemetry;
 using HagiCode.Libs.Providers.QoderCli;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -60,6 +62,7 @@ public static class ServiceCollectionExtensions
             registry.Register("hermes", new CliPoolSettings { MaxActiveSessions = 500, IdleTimeout = TimeSpan.FromHours(24) });
             return registry;
         });
+        AddSessionTelemetryExtractors(services);
         services.AddSingleton<ClaudeCodeProvider>();
         services.AddSingleton<CodebuddyProvider>();
         services.AddSingleton(serviceProvider => new CopilotProvider(
@@ -203,5 +206,21 @@ public static class ServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers one <see cref="ISessionTelemetryExtractorFactory" /> per factory type in this assembly (one per provider),
+    /// and the registry that resolves them by provider name.
+    /// </summary>
+    private static void AddSessionTelemetryExtractors(IServiceCollection services)
+    {
+        var factoryTypes = typeof(ServiceCollectionExtensions).Assembly.GetTypes()
+            .Where(static type => type is { IsClass: true, IsAbstract: false } && typeof(ISessionTelemetryExtractorFactory).IsAssignableFrom(type) && type.GetConstructor(Type.EmptyTypes) is not null);
+        foreach (var type in factoryTypes)
+        {
+            services.AddSingleton(typeof(ISessionTelemetryExtractorFactory), type);
+        }
+
+        services.AddSingleton<SessionTelemetryExtractorRegistry>();
     }
 }

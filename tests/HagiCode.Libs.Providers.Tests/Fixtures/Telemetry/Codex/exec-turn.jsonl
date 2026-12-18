@@ -1,0 +1,11 @@
+{"type":"thread.started","thread_id":"th1"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"cat SECRET-SENTINEL-cmd","aggregated_output":"","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"cat SECRET-SENTINEL-cmd","aggregated_output":"SECRET-SENTINEL-out","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"i2","type":"command_execution","command":"false","aggregated_output":"","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"i2","type":"command_execution","command":"false","aggregated_output":"","exit_code":1,"status":"failed"}}
+{"type":"item.completed","item":{"id":"i3","type":"file_change","changes":[{"path":"/home/alice/SECRET-SENTINEL/src/Program.cs","kind":"update"},{"path":"/home/alice/SECRET-SENTINEL/web/app.test.ts","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"i4","type":"mcp_tool_call","server":"docs","tool":"search","arguments":{"q":"SECRET-SENTINEL-q"},"result":{"content":[{"type":"text","text":"SECRET-SENTINEL-r"}]},"status":"completed"}}
+{"type":"item.updated","item":{"id":"i5","type":"reasoning","text":"SECRET-SENTINEL-thinking"}}
+{"type":"item.completed","item":{"id":"i5","type":"agent_message","text":"SECRET-SENTINEL-answer"}}
+{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":25}}

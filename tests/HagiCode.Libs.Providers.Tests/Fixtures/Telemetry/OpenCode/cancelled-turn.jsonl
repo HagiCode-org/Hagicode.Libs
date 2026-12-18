@@ -1,0 +1,2 @@
+{"type":"assistant","content":{"type":"assistant","session_id":"ses_1","text":"partial"}}
+{"type":"terminal.completed","content":{"type":"terminal.completed","session_id":"ses_1","stop_reason":"cancelled","text":"","usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0,"reasoning_tokens":0,"cached_read_tokens":0}}}

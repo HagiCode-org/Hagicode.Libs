@@ -1,0 +1,5 @@
+{"type":"session.started","content":{"type":"session.started","session_id":"pi-2"}}
+{"type":"assistant.thought","content":{"type":"assistant.thought","text":"SECRET-THOUGHT","delta":true,"model":"mock-model"}}
+{"type":"assistant","content":{"type":"assistant","text":"SECRET-","delta":true,"model":"mock-model","response_id":"r9"}}
+{"type":"assistant","content":{"type":"assistant","text":"TEXT","delta":true,"model":"mock-model","response_id":"r9"}}
+{"type":"terminal.completed","content":{"type":"terminal.completed","session_id":"pi-2","model":"mock-model","stop_reason":"stop","usage":{"input":20,"output":8,"cacheRead":100,"cacheWrite":3,"totalTokens":131,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0.0012}}}}

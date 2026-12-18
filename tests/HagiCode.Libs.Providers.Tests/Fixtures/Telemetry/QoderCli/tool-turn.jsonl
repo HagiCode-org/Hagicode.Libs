@@ -1,0 +1,12 @@
+{"type":"session.started","content":{"type":"session.started","session_id":"ses_1"}}
+{"type":"assistant.thought","content":{"type":"assistant.thought","session_id":"ses_1","text":"SECRET-THOUGHT","update":{"sessionUpdate":"agent_thought_chunk"}}}
+{"type":"assistant","content":{"type":"assistant","session_id":"ses_1","text":"SECRET-TEXT","update":{"sessionUpdate":"agent_message_chunk"}}}
+{"type":"tool.call","content":{"type":"tool.call","session_id":"ses_1","update":{"sessionUpdate":"tool_call","toolCallId":"k1","title":"Run SECRET-COMMAND in /home/SECRET-USER","kind":"execute","status":"pending","toolKind":"shell","rawInput":{"command":"SECRET-COMMAND"}}}}
+{"type":"tool.update","content":{"type":"tool.update","session_id":"ses_1","update":{"sessionUpdate":"tool_call_update","toolCallId":"k1","status":"completed","kind":"execute","toolKind":"shell","rawOutput":{"stdout":"SECRET-OUTPUT"}}}}
+{"type":"tool.call","content":{"type":"tool.call","session_id":"ses_1","update":{"sessionUpdate":"tool_call","toolCallId":"k2","title":"Edit SECRET-FILE","kind":"edit","status":"pending","toolKind":"edit","locations":[{"path":"/home/SECRET-USER/web/src/App.tsx"}],"rawInput":{"path":"/home/SECRET-USER/web/src/App.tsx"}}}}
+{"type":"tool.update","content":{"type":"tool.update","session_id":"ses_1","update":{"sessionUpdate":"tool_call_update","toolCallId":"k2","status":"failed","kind":"edit","toolKind":"edit"}}}
+{"type":"tool.call","content":{"type":"tool.call","session_id":"ses_1","update":{"sessionUpdate":"tool_call","toolCallId":"k3","title":"Write notes","kind":"edit","status":"pending","toolKind":"edit","locations":[{"path":"/home/SECRET-USER/docs/notes.md"}],"rawInput":{}}}}
+{"type":"tool.update","content":{"type":"tool.update","session_id":"ses_1","update":{"sessionUpdate":"tool_call_update","toolCallId":"k3","status":"completed","kind":"edit","toolKind":"edit"}}}
+{"type":"terminal.completed","content":{"type":"terminal.completed","session_id":"ses_1","stop_reason":"end_turn","text":"SECRET-TEXT","result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":6}}}}
+{"type":"assistant","content":{"type":"assistant","session_id":"ses_1","text":"x","update":{}}}
+{"type":"terminal.failed","content":{"type":"terminal.failed","session_id":"ses_1","stop_reason":"cancelled","text":null,"result":{"stopReason":"cancelled"}}}

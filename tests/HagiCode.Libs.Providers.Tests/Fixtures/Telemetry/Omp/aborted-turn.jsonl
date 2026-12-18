@@ -1,0 +1,3 @@
+{"type":"assistant","content":{"type":"assistant","text":"abc","delta":true,"model":"omp-model"}}
+{"type":"terminal.failed","content":{"type":"terminal.failed","stop_reason":"aborted","text":"SECRET-ERROR","error":"SECRET-ERROR","model":"omp-model"}}
+{"type":"terminal.failed","content":{"type":"terminal.failed","stop_reason":"error","text":"SECRET-ERROR","model":"omp-model"}}
