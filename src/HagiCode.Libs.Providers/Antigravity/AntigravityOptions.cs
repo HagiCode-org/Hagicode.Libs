@@ -60,6 +60,13 @@ public sealed record AntigravityOptions
     public string? Model { get; init; }
 
     /// <summary>
+    /// Gets or sets the reasoning effort (agy's <c>thought_level</c> option: <c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c>).
+    /// It is independent of <see cref="Model"/>: agy offers the model and the thinking level as separate session options, and the
+    /// provider applies this one with <c>session/set_config_option</c> after the model. When omitted, agy keeps its own default level.
+    /// </summary>
+    public string? Effort { get; init; }
+
+    /// <summary>
     /// Gets or sets additional raw CLI arguments appended after the managed <c>acp --stdio</c> arguments.
     /// Tokens are boundary-trimmed individually, whitespace-only tokens are ignored, and duplicate ACP launch arguments are skipped.
     /// </summary>

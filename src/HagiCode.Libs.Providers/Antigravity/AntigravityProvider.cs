@@ -18,6 +18,7 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
     private const string ProviderDisplayName = "Antigravity";
     private static readonly string[] DefaultExecutableCandidates = ["agy"];
     private static readonly string[] ManagedArguments = ["acp", "--stdio"];
+    private const string EffortConfigOptionId = "thought_level";
     private const string SignInRequiredMessage =
         "Antigravity CLI requires sign-in before a session can start. Run 'agy acp --login' on this machine, then try again.";
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromSeconds(45);
@@ -254,6 +255,8 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
             ResolveSessionModel(options),
             startupCts.Token).ConfigureAwait(false);
 
+        await ApplyEffortAsync(sessionClient, sessionHandle.SessionId, options, startupCts.Token).ConfigureAwait(false);
+
         yield return AntigravityAcpMessageMapper.CreateSessionLifecycleMessage(sessionHandle);
         if (imagePlan.Deliveries.Count > 0)
         {
@@ -387,6 +390,29 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
         }
 
         return model;
+    }
+
+    // agy offers the thinking level as its own session option (`thought_level`), separate from the model. It is applied after the
+    // model because a model change can reset the level to that model's default.
+    private static async Task ApplyEffortAsync(
+        IAcpSessionClient sessionClient,
+        string sessionId,
+        AntigravityOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (ArgumentValueNormalizer.NormalizeOptionalValue(options.Effort) is not { } effort)
+        {
+            return;
+        }
+
+        try
+        {
+            await sessionClient.SetConfigOptionAsync(sessionId, EffortConfigOptionId, effort, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"Antigravity rejected the thinking level '{effort}': {ex.Message}", ex);
+        }
     }
 
     private static async Task<AcpSessionHandle> StartSessionOrExplainSignInAsync(
