@@ -110,3 +110,7 @@ The ranker reads only the declared group. It never infers a group from the model
 - Use the ACP pool contracts (`CliPoolSettings`, `CliAcpPoolRequest`, `PooledAcpSessionEntry`, and `CliAcpSessionPool`) when provider code needs warm session reuse, idle eviction, or deterministic fault cleanup.
 - `CliAcpSessionPool.GetDiagnosticsSnapshot()` exposes read-only global and provider-scoped hit/miss/evict/fault counters, live entry counts, and the most recent eviction/fault reasons; the pool also emits structured logs plus `System.Diagnostics.Metrics` counters for warm reuse, misses, evictions, and faults.
 - The embedded lifecycle improvements intentionally stay behind HagiCode namespaces; callers should continue passing structured argument tokens instead of raw shell strings.
+
+## Session telemetry
+
+`Telemetry/` contains the Agent-CLI-agnostic session statistics model (deltas, snapshots, completeness, namespaced extensions, extractor and collector contracts, edited-file classifier). See `docs/session-telemetry.md` in the repository for the metric groups, completeness semantics, merge rules and privacy rules.
