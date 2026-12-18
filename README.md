@@ -10,7 +10,7 @@
 
 ## Projects
 
-- `src/HagiCode.Libs.Core` - transport, process management, executable discovery, and runtime environment resolution.
+- `src/HagiCode.Libs.Core` - transport, process management, executable discovery, runtime environment resolution, and the agent-agnostic session telemetry model (`Telemetry/`, see `docs/session-telemetry.md`).
 - `src/HagiCode.Libs.Prompts` - file-backed Handlebars prompt catalog loading, override merging, locale fallback, diagnostics, and rendering.
 - `src/HagiCode.Libs.Providers` - provider abstractions, the Claude Code/Copilot/Codex/DeepAgents/Dsh/CodeBuddy/Antigravity/Grok Build/Hermes/Junie/Kimi/Kiro/OpenCode/Omp/Pi/QoderCLI providers, and optional DI registration.
 - `src/HagiCode.Libs.Skills` - skills-oriented infrastructure. Its first shipped capability is a typed online API client for search, well-known discovery, audit, telemetry, and GitHub metadata/tree requests.
