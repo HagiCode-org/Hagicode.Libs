@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <None Include="Fixtures\OpenCode\v2.4.2\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\Telemetry\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\Pi\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\Pi\images\*.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\Dsh\*.json" CopyToOutputDirectory="PreserveNewest" />
