@@ -40,4 +40,10 @@ internal sealed record CopilotSdkStreamEvent(
     bool AllowFreeform = false,
     string? ParentToolUseId = null,
     bool SourceTracked = false,
-    JsonElement? ToolArguments = null);
+    JsonElement? ToolArguments = null,
+    string? MessageId = null,
+    string? FusionId = null,
+    string? FusionPhaseId = null,
+    string? FusionPhaseKind = null,
+    string? FusionCommitId = null,
+    string? FusionPattern = null);

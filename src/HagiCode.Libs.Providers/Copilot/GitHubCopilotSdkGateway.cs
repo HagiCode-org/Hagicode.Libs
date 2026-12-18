@@ -317,7 +317,8 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
         SessionEvent evt,
         bool sawDelta,
         CopilotPendingQuestions? pendingQuestions = null,
-        CopilotEventSourceTracker? sourceTracker = null)
+        CopilotEventSourceTracker? sourceTracker = null,
+        CopilotFusionTurnTracker? fusionTracker = null)
     {
         var events = new List<CopilotSdkStreamEvent>();
         var missingParent = false;
@@ -349,22 +350,64 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                     SessionId: sessionId));
                 break;
 
+#pragma warning disable MCPSDK001 // Fusion events and attribution are exposed as experimental typed SDK APIs.
+            case SessionFusionResolvedEvent fusionResolvedEvent:
+                fusionTracker?.ObserveResolved(evt, fusionResolvedEvent.Data);
+                break;
+
+            case SessionFusionRouteFailedEvent:
+                fusionTracker?.ObserveRouteFailed(evt);
+                break;
+
+            case AssistantFusionPhaseCompletedEvent phaseCompletedEvent:
+                fusionTracker?.ObservePhaseCompleted(evt, phaseCompletedEvent.Data);
+                break;
+
+            case SessionFusionCompletedEvent fusionCompletedEvent:
+                if (fusionTracker?.ObserveCompleted(evt, fusionCompletedEvent.Data) is { } fallbackSnapshot)
+                {
+                    events.Add(fallbackSnapshot with { SessionId = sessionId });
+                }
+
+                break;
+#pragma warning restore MCPSDK001
+
             case AssistantMessageDeltaEvent deltaEvent when !string.IsNullOrEmpty(deltaEvent.Data.DeltaContent):
+                if (fusionTracker?.ShouldSuppressDraftDelta(evt) == true)
+                {
+                    break;
+                }
+
                 sawDelta = true;
                 events.Add(new CopilotSdkStreamEvent(
                     CopilotSdkStreamEventType.TextDelta,
                     SessionId: sessionId,
-                    Content: deltaEvent.Data.DeltaContent));
+                    Content: deltaEvent.Data.DeltaContent,
+                    MessageId: deltaEvent.Data.MessageId));
                 break;
 
             case AssistantMessageDeltaEvent:
                 break;
 
             case AssistantMessageEvent messageEvent when !string.IsNullOrEmpty(messageEvent.Data.Content):
+                if (fusionTracker?.ShouldEmitAssistantMessage(evt, messageEvent.Data) == false)
+                {
+                    break;
+                }
+
+#pragma warning disable MCPSDK001 // Fusion attribution is exposed as an experimental typed SDK API.
+                var fusion = messageEvent.Data.Fusion;
                 events.Add(new CopilotSdkStreamEvent(
                     CopilotSdkStreamEventType.AssistantSnapshot,
                     SessionId: sessionId,
-                    Content: messageEvent.Data.Content));
+                    Content: messageEvent.Data.Content,
+                    MessageId: messageEvent.Data.MessageId,
+                    FusionId: fusion?.FusionId,
+                    FusionPhaseId: fusion?.PhaseId,
+                    FusionPhaseKind: fusion?.PhaseKind,
+                    FusionCommitId: fusion?.CommitId,
+                    FusionPattern: fusion?.Pattern));
+#pragma warning restore MCPSDK001
                 break;
 
             case AssistantMessageEvent:
@@ -454,6 +497,163 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 ? events
                 : events.Select(item => item with { ParentToolUseId = parentToolUseId, SourceTracked = true }).ToArray());
     }
+
+#pragma warning disable MCPSDK001 // Fusion events and attribution are exposed as experimental typed SDK APIs.
+    // Multi-phase HydraFusion turns (critique/cascade) stream staged drafts and then replay authoritative
+    // assistant.message commits carrying fusion.commitId. Hold back root-scope draft text until commit so
+    // approved drafts are not emitted twice and revised drafts never leak ahead of the final answer.
+    internal sealed class CopilotFusionTurnTracker
+    {
+        private readonly object _gate = new();
+        private readonly HashSet<string> _emittedMessageIds = new(StringComparer.Ordinal);
+        private bool _isStagedTurn;
+        private bool _committedOutputSeen;
+        private string? _fusionPattern;
+        private string? _lastStagedFallbackText;
+
+        public void ObserveResolved(SessionEvent evt, SessionFusionResolvedData? data)
+        {
+            if (!IsRootEvent(evt) || data is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                ResetLocked();
+                _fusionPattern = data.Pattern.Value;
+                _isStagedTurn = data.Pattern != FusionPattern.Single;
+            }
+        }
+
+        public void ObserveRouteFailed(SessionEvent evt)
+        {
+            if (!IsRootEvent(evt))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                ResetLocked();
+            }
+        }
+
+        public void ObservePhaseCompleted(SessionEvent evt, AssistantFusionPhaseCompletedData? data)
+        {
+            if (!IsRootEvent(evt) || data is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (!_isStagedTurn
+                    || data.ConversationScope != FusionConversationScope.Root
+                    || data.Status != FusionPhaseStatus.Succeeded
+                    || data.PhaseKind == FusionPhaseKind.Critic
+                    || data.PhaseKind == FusionPhaseKind.Judge)
+                {
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(data.Content))
+                {
+                    _lastStagedFallbackText = data.Content;
+                }
+            }
+        }
+
+        public CopilotSdkStreamEvent? ObserveCompleted(SessionEvent evt, SessionFusionCompletedData? data)
+        {
+            if (!IsRootEvent(evt))
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                CopilotSdkStreamEvent? fallbackEvent = null;
+                if (_isStagedTurn && !_committedOutputSeen && !string.IsNullOrEmpty(_lastStagedFallbackText))
+                {
+                    fallbackEvent = new CopilotSdkStreamEvent(
+                        CopilotSdkStreamEventType.AssistantSnapshot,
+                        Content: _lastStagedFallbackText,
+                        FusionId: data?.FusionId,
+                        FusionPhaseId: data?.FinalSourcePhaseId,
+                        FusionCommitId: data?.CommitId,
+                        FusionPattern: data?.Pattern.Value ?? _fusionPattern);
+                }
+
+                ResetLocked();
+                return fallbackEvent;
+            }
+        }
+
+        public bool ShouldSuppressDraftDelta(SessionEvent evt)
+        {
+            if (!IsRootEvent(evt))
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                return _isStagedTurn;
+            }
+        }
+
+        public bool ShouldEmitAssistantMessage(SessionEvent evt, AssistantMessageData data)
+        {
+            if (!IsRootEvent(evt))
+            {
+                return true;
+            }
+
+            lock (_gate)
+            {
+                if (!string.IsNullOrWhiteSpace(data.MessageId) && _emittedMessageIds.Contains(data.MessageId))
+                {
+                    return false;
+                }
+
+                var hasCommitId = !string.IsNullOrWhiteSpace(data.Fusion?.CommitId);
+                if (_isStagedTurn && !hasCommitId)
+                {
+                    if (!string.IsNullOrEmpty(data.Content))
+                    {
+                        _lastStagedFallbackText = data.Content;
+                    }
+
+                    return false;
+                }
+
+                if (hasCommitId)
+                {
+                    _committedOutputSeen = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(data.MessageId))
+                {
+                    _emittedMessageIds.Add(data.MessageId);
+                }
+
+                return true;
+            }
+        }
+
+        private void ResetLocked()
+        {
+            _isStagedTurn = false;
+            _committedOutputSeen = false;
+            _fusionPattern = null;
+            _lastStagedFallbackText = null;
+            _emittedMessageIds.Clear();
+        }
+
+        private static bool IsRootEvent(SessionEvent evt) => string.IsNullOrWhiteSpace(evt.AgentId);
+    }
+#pragma warning restore MCPSDK001
 
     internal sealed class CopilotEventSourceTracker
     {
@@ -811,6 +1011,7 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 var terminalEventWritten = 0;
                 var sawDelta = false;
                 var sourceTracker = new CopilotEventSourceTracker();
+                var fusionTracker = new CopilotFusionTurnTracker();
                 var lastEventUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
                 using var requestCancellationTokenSource =
                     CancellationTokenSource.CreateLinkedTokenSource(streamCancellationToken);
@@ -855,7 +1056,7 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                         request.Steering?.ObserveUserMessage(userMessage.Data?.Content);
                     }
 
-                    var dispatchResult = DispatchSessionEvent(evt, sawDelta, pendingQuestions, sourceTracker);
+                    var dispatchResult = DispatchSessionEvent(evt, sawDelta, pendingQuestions, sourceTracker, fusionTracker);
                     sawDelta = dispatchResult.SawDelta;
 
                     foreach (var mappedEvent in dispatchResult.Events)

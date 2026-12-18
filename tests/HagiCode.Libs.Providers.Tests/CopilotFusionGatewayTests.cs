@@ -197,6 +197,339 @@ public sealed class CopilotFusionGatewayTests
         attached.Port.ShouldBe(port);
     }
 
+#pragma warning disable MCPSDK001 // Fusion events and attribution are exposed as experimental typed SDK APIs.
+    [Test]
+    public void DispatchSessionEvent_critique_approve_holds_back_draft_text_and_emits_committed_messages_once()
+    {
+        var tracker = new GitHubCopilotSdkGateway.CopilotFusionTurnTracker();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionResolvedEvent("fusion-1", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        // Pre-commit draft delta and snapshots must be suppressed while tool execution still flows live.
+        var draftDelta = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageDeltaEvent
+            {
+                Data = new AssistantMessageDeltaData { MessageId = "draft-1", DeltaContent = "I'll check " }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+        draftDelta.SawDelta.ShouldBeFalse();
+        draftDelta.Events.ShouldBeEmpty();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "draft-1", Content = "I'll check the rule." }
+            },
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var toolStart = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new ToolExecutionStartEvent
+            {
+                Data = new ToolExecutionStartData { ToolName = "bash", ToolCallId = "tool-1" }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+        toolStart.Events.ShouldHaveSingleItem().Type.ShouldBe(CopilotSdkStreamEventType.ToolExecutionStart);
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "draft-2", Content = "Final approved answer." }
+            },
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreatePhaseCompletedEvent(
+                "fusion-1",
+                "fusion-1:phase:0",
+                FusionPhaseKind.Draft,
+                "solver",
+                FusionConversationScope.Root,
+                "claude-opus-5.5",
+                "Final approved answer."),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        // Authoritative commits emit once with full attribution metadata.
+        var commit1 = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData
+                {
+                    MessageId = "commit-1",
+                    Content = "I'll check the rule.",
+                    Fusion = CreateCommitAttribution("fusion-1", "fusion-1:phase:0", "draft", "fusion-1:commit", "critique")
+                }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+        var commit2 = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData
+                {
+                    MessageId = "commit-2",
+                    Content = "Final approved answer.",
+                    Fusion = CreateCommitAttribution("fusion-1", "fusion-1:phase:0", "draft", "fusion-1:commit", "critique")
+                }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+
+        // Duplicate commit replay of the same messageId is dropped.
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData
+                {
+                    MessageId = "commit-1",
+                    Content = "I'll check the rule.",
+                    Fusion = CreateCommitAttribution("fusion-1", "fusion-1:phase:0", "draft", "fusion-1:commit", "critique")
+                }
+            },
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        // Completion sees committed output was already emitted, so no fallback snapshot is added.
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionCompletedEvent("fusion-1", "fusion-1:commit", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var emitted1 = commit1.Events.ShouldHaveSingleItem();
+        emitted1.Type.ShouldBe(CopilotSdkStreamEventType.AssistantSnapshot);
+        emitted1.Content.ShouldBe("I'll check the rule.");
+        emitted1.MessageId.ShouldBe("commit-1");
+        emitted1.FusionId.ShouldBe("fusion-1");
+        emitted1.FusionPhaseId.ShouldBe("fusion-1:phase:0");
+        emitted1.FusionPhaseKind.ShouldBe("draft");
+        emitted1.FusionCommitId.ShouldBe("fusion-1:commit");
+        emitted1.FusionPattern.ShouldBe("critique");
+
+        var emitted2 = commit2.Events.ShouldHaveSingleItem();
+        emitted2.Content.ShouldBe("Final approved answer.");
+        emitted2.MessageId.ShouldBe("commit-2");
+    }
+
+    [Test]
+    public void DispatchSessionEvent_critique_revise_emits_only_the_committed_revision()
+    {
+        var tracker = new GitHubCopilotSdkGateway.CopilotFusionTurnTracker();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionResolvedEvent("fusion-2", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "draft-1", Content = "Draft answer." }
+            },
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "rev-1", Content = "Revised answer." }
+            },
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var commit = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData
+                {
+                    MessageId = "commit-rev",
+                    Content = "Revised answer.",
+                    Fusion = CreateCommitAttribution("fusion-2", "fusion-2:phase:1", "revision", "fusion-2:commit", "critique")
+                }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionCompletedEvent("fusion-2", "fusion-2:commit", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var emitted = commit.Events.ShouldHaveSingleItem();
+        emitted.Content.ShouldBe("Revised answer.");
+        emitted.FusionPhaseKind.ShouldBe("revision");
+    }
+
+    [Test]
+    public void DispatchSessionEvent_single_pattern_streams_normally()
+    {
+        var tracker = new GitHubCopilotSdkGateway.CopilotFusionTurnTracker();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionResolvedEvent("fusion-single", FusionPattern.Single),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var delta = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            new AssistantMessageDeltaEvent
+            {
+                Data = new AssistantMessageDeltaData { MessageId = "m1", DeltaContent = "Hello" }
+            },
+            sawDelta: false,
+            fusionTracker: tracker);
+
+        delta.SawDelta.ShouldBeTrue();
+        delta.Events.ShouldHaveSingleItem().Content.ShouldBe("Hello");
+        delta.Events[0].MessageId.ShouldBe("m1");
+    }
+
+    [Test]
+    public void DispatchSessionEvent_critique_without_commit_emits_staged_fallback_on_completion()
+    {
+        var tracker = new GitHubCopilotSdkGateway.CopilotFusionTurnTracker();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionResolvedEvent("fusion-degraded", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreatePhaseCompletedEvent(
+                "fusion-degraded",
+                "fusion-degraded:phase:0",
+                FusionPhaseKind.Draft,
+                "solver",
+                FusionConversationScope.Root,
+                "claude-opus-5.5",
+                "Fallback answer."),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        // Critic phase JSON must never overwrite the solver fallback.
+        GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreatePhaseCompletedEvent(
+                "fusion-degraded",
+                "fusion-degraded:critic",
+                FusionPhaseKind.Critic,
+                "critic",
+                FusionConversationScope.Review,
+                "gpt-6-luna",
+                "{\"assessment\":\"approve\"}"),
+            sawDelta: false,
+            fusionTracker: tracker).Events.ShouldBeEmpty();
+
+        var completed = GitHubCopilotSdkGateway.DispatchSessionEvent(
+            CreateFusionCompletedEvent("fusion-degraded", "fusion-degraded:commit", FusionPattern.Critique),
+            sawDelta: false,
+            fusionTracker: tracker);
+
+        var emitted = completed.Events.ShouldHaveSingleItem();
+        emitted.Type.ShouldBe(CopilotSdkStreamEventType.AssistantSnapshot);
+        emitted.Content.ShouldBe("Fallback answer.");
+        emitted.FusionId.ShouldBe("fusion-degraded");
+        emitted.FusionCommitId.ShouldBe("fusion-degraded:commit");
+        emitted.FusionPattern.ShouldBe("critique");
+    }
+
+    private static SessionFusionResolvedEvent CreateFusionResolvedEvent(string fusionId, FusionPattern pattern)
+        => new()
+        {
+            Data = new SessionFusionResolvedData
+            {
+                FusionId = fusionId,
+                TurnId = $"{fusionId}:turn",
+                SyntheticModel = "hydrafusion",
+                Policy = "standard",
+                RouteSource = "capi_plan",
+                ContractVersion = 1,
+                Pattern = pattern,
+                PrimaryModel = "claude-opus-5.5",
+                FallbackModel = "claude-opus-5.5",
+                FollowUpModel = "claude-opus-5.5"
+            }
+        };
+
+    private static AssistantFusionPhaseCompletedEvent CreatePhaseCompletedEvent(
+        string fusionId,
+        string phaseId,
+        FusionPhaseKind phaseKind,
+        string role,
+        FusionConversationScope scope,
+        string model,
+        string content)
+        => new()
+        {
+            Data = new AssistantFusionPhaseCompletedData
+            {
+                FusionId = fusionId,
+                PhaseId = phaseId,
+                PhaseKind = phaseKind,
+                Role = role,
+                ConversationScope = scope,
+                Model = model,
+                Status = FusionPhaseStatus.Succeeded,
+                Content = content,
+                DurationMs = 50,
+                Usage = new FusionPhaseUsage
+                {
+                    RequestCount = 1,
+                    InputTokens = 10,
+                    OutputTokens = 5,
+                    CachedTokens = 0,
+                    TotalNanoAiu = 100
+                }
+            }
+        };
+
+    private static SessionFusionCompletedEvent CreateFusionCompletedEvent(string fusionId, string commitId, FusionPattern pattern)
+        => new()
+        {
+            Data = new SessionFusionCompletedData
+            {
+                FusionId = fusionId,
+                CommitId = commitId,
+                TurnId = $"{fusionId}:turn",
+                SyntheticModel = "hydrafusion",
+                Pattern = pattern,
+                Outcome = "completed",
+                FollowUpModel = "claude-opus-5.5",
+                PhaseCount = 2,
+                RequestCount = 3,
+                InputTokens = 100,
+                OutputTokens = 50,
+                CachedTokens = 0,
+                TotalNanoAiu = 1000,
+                DurationMs = 100
+            }
+        };
+
+    private static FusionAttribution CreateCommitAttribution(
+        string fusionId,
+        string phaseId,
+        string phaseKind,
+        string commitId,
+        string pattern)
+        => new()
+        {
+            FusionId = fusionId,
+            SyntheticModel = "hydrafusion",
+            Policy = "standard",
+            Pattern = pattern,
+            PhaseId = phaseId,
+            PhaseKind = phaseKind,
+            Role = "solver",
+            ConversationScope = "root",
+            SourceModel = "claude-opus-5.5",
+            CommitId = commitId
+        };
+#pragma warning restore MCPSDK001
+
     private static CopilotSdkRequest CreateRequest(
         string? model,
         CopilotFusionTier? tier = null,

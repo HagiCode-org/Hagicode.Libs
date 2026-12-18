@@ -592,9 +592,9 @@ public class CopilotProvider : ICliProvider<CopilotOptions>, ICopilotModelCapabi
                     ["reuse_key"] = requestedSessionId ?? sessionId
                 }),
             CopilotSdkStreamEventType.TextDelta when !string.IsNullOrEmpty(eventData.Content) =>
-                CreateAssistantMessage(eventData.Content, sessionId, eventData.ParentToolUseId, eventData.SourceTracked, isAuthoritativeSnapshot: false),
+                CreateAssistantMessage(eventData, isAuthoritativeSnapshot: false),
             CopilotSdkStreamEventType.AssistantSnapshot when !string.IsNullOrEmpty(eventData.Content) =>
-                CreateAssistantMessage(eventData.Content, sessionId, eventData.ParentToolUseId, eventData.SourceTracked, isAuthoritativeSnapshot: true),
+                CreateAssistantMessage(eventData, isAuthoritativeSnapshot: true),
             CopilotSdkStreamEventType.ReasoningDelta when !string.IsNullOrEmpty(eventData.Content) =>
                 CreateMessage("reasoning", new Dictionary<string, object?>
                 {
@@ -702,22 +702,36 @@ public class CopilotProvider : ICliProvider<CopilotOptions>, ICopilotModelCapabi
            || string.Equals(type, "error", StringComparison.OrdinalIgnoreCase);
 
     private static CliMessage CreateAssistantMessage(
-        string content,
-        string? sessionId,
-        string? parentToolUseId,
-        bool sourceTracked,
+        CopilotSdkStreamEvent eventData,
         bool isAuthoritativeSnapshot)
     {
-        return CreateMessage("assistant", new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["type"] = "assistant",
             ["role"] = "assistant",
-            ["session_id"] = sessionId,
-            ["text"] = content,
-            ["parent_tool_use_id"] = parentToolUseId,
-            ["source_tracked"] = sourceTracked,
+            ["session_id"] = eventData.SessionId,
+            ["text"] = eventData.Content,
+            ["parent_tool_use_id"] = eventData.ParentToolUseId,
+            ["source_tracked"] = eventData.SourceTracked,
             ["is_authoritative_snapshot"] = isAuthoritativeSnapshot
-        });
+        };
+
+        AddIfPresent(payload, "message_id", eventData.MessageId);
+        AddIfPresent(payload, "fusion_id", eventData.FusionId);
+        AddIfPresent(payload, "fusion_phase_id", eventData.FusionPhaseId);
+        AddIfPresent(payload, "fusion_phase_kind", eventData.FusionPhaseKind);
+        AddIfPresent(payload, "fusion_commit_id", eventData.FusionCommitId);
+        AddIfPresent(payload, "fusion_pattern", eventData.FusionPattern);
+
+        return CreateMessage("assistant", payload);
+    }
+
+    private static void AddIfPresent(Dictionary<string, object?> payload, string key, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            payload[key] = value;
+        }
     }
 
     private static CliMessage CreateDiagnosticMessage(string message)

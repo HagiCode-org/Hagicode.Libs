@@ -934,6 +934,51 @@ public sealed class CopilotProviderTests
     }
 
     [Test]
+    public async Task ExecuteAsync_forwards_message_id_and_fusion_metadata_when_present()
+    {
+        var processManager = new StubCliProcessManager
+        {
+            ExecuteResults = new Queue<ProcessResult>(
+            [
+                new ProcessResult(0, "copilot 99.0.0", string.Empty),
+                new ProcessResult(0, "Usage: copilot [options] --fusion-tier <standard|high|max>", string.Empty)
+            ])
+        };
+        var provider = CreateProviderWithRuntimeEnvironment(
+            new StubCopilotSdkGateway(
+            [
+                new CopilotSdkStreamEvent(
+                    CopilotSdkStreamEventType.AssistantSnapshot,
+                    SessionId: "s-1",
+                    Content: "committed",
+                    MessageId: "msg-commit",
+                    FusionId: "fusion-1",
+                    FusionPhaseId: "fusion-1:phase:0",
+                    FusionPhaseKind: "draft",
+                    FusionCommitId: "fusion-1:commit",
+                    FusionPattern: "critique"),
+                new CopilotSdkStreamEvent(
+                    CopilotSdkStreamEventType.Completed,
+                    SessionId: "s-1")
+            ]),
+            new Dictionary<string, string?>(),
+            processManager);
+
+        var messages = await ReadExecutionMessagesAsync(
+            provider,
+            new CopilotOptions { ExecutablePath = "/resolved/copilot", Model = "fusion" },
+            "test prompt");
+
+        var assistant = messages.Single(static message => message.Type == "assistant");
+        assistant.Content.GetProperty("message_id").GetString().ShouldBe("msg-commit");
+        assistant.Content.GetProperty("fusion_id").GetString().ShouldBe("fusion-1");
+        assistant.Content.GetProperty("fusion_phase_id").GetString().ShouldBe("fusion-1:phase:0");
+        assistant.Content.GetProperty("fusion_phase_kind").GetString().ShouldBe("draft");
+        assistant.Content.GetProperty("fusion_commit_id").GetString().ShouldBe("fusion-1:commit");
+        assistant.Content.GetProperty("fusion_pattern").GetString().ShouldBe("critique");
+    }
+
+    [Test]
     [Category("CriticalRegression")]
     public async Task ExecuteAsync_preserves_whitespace_only_sdk_deltas()
     {
