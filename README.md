@@ -25,8 +25,11 @@
 ```bash
 dotnet build HagiCode.Libs.slnx
 dotnet test HagiCode.Libs.slnx
+dotnet test HagiCode.Libs.slnx -p:TestProfile=unit  # hermetic: no Integration, External or Slow
 dotnet test tests/HagiCode.Libs.Imaging.Tests/HagiCode.Libs.Imaging.Tests.csproj  # AVIF suite; native tests fail on supported platforms when the runtime cannot load
 ```
+
+Test profiles (`critical`, `unit`, `regression`, `full`), tier markers and switch variables such as `HAGICODE_REAL_CLI_TESTS` are described in `docs/testing-tiers.md`.
 
 ## Skills package usage
 
@@ -577,3 +580,7 @@ Verified on an unpackaged Windows 11 host (build 26200, .NET 10.0.404, 2026-11-2
 - Cross-platform CLI process management for Windows, macOS, and Linux.
 - Stream-oriented provider integrations that can power higher-level HagiCode tools.
 - Simple provider registration for DI and non-DI consumers.
+
+## License
+
+MIT. See [LICENSE](./LICENSE).

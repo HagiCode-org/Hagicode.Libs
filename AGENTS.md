@@ -38,8 +38,9 @@ Tier markers, switch variables and filter expressions: `docs/testing-tiers.md`.
 - `global.json` pins the .NET SDK; `Directory.Packages.props` centrally manages NuGet package versions, so add or bump package versions there, not in individual `.csproj` files
 - `tests/`: NUnit coverage for each project; shared test settings, packages and global usings are in `tests/Directory.Build.props`
 - `tests/HagiCode.Libs.Providers.Tests/Fixtures/`: recorded CLI fixtures (Pi, Omp, Codex app-server, Claude Code steering, tool calls, recorded Grok ACP frames under `Fixtures/Grok/`; the Grok stdio tests use the scripted `tools/HagiCode.Libs.Grok.StdioFixture` process); the OpenCode stdio scenarios use the scripted `tools/HagiCode.Libs.OpenCode.StdioFixture` process; new fixture directories must be copied to the output in the `.csproj` (`CopyToOutputDirectory`)
-- `docs/`: guides beyond the backend integration ones above: `testing-tiers.md`, `agent-cli-discovery-guide.md`, `skills-online-api-reference.md`, `dsh-acp-capability-probe.md`, `antigravity-feature-matrix.md`, `grok-feature-matrix.md`, `session-telemetry.md`, `session-telemetry-capability-matrix.md`
+- `docs/`: guides beyond the backend integration ones above: `testing-tiers.md`, `agent-cli-discovery-guide.md`, `skills-online-api-reference.md`, `dsh-acp-capability-probe.md`, `antigravity-feature-matrix.md`, `grok-feature-matrix.md`, `session-telemetry.md`, `session-telemetry-capability-matrix.md`, `pi-provider-notes.md`
 - `.github/workflows/`: NuGet publish (`nuget-publish.yml`; runs on pushes to `main` and `v*.*.*` tags), release draft, the daily scheduled release publish (`release-publish-scheduled.yml`, which dispatches the NuGet publish), and cross-platform/integration lanes for Git, AVIF imaging, CLI discovery and online API; `scripts/git/` (timing aggregation) and `scripts/imaging/` (native layout check) support the Git and Imaging lanes
+- `.gitea/workflows/sync-main.yml`: the NAS-side job that keeps GitHub's `main` following this repository's `main`; fast-forward only, never `--force` or `--mirror`, so GitHub-only branches, tags and releases are left alone
 
 ## Agent Guidelines
 
@@ -47,6 +48,8 @@ Tier markers, switch variables and filter expressions: `docs/testing-tiers.md`.
 - Keep library abstractions provider-agnostic; new provider implementations should extend existing base classes.
 - Treat the solution file (`.slnx`) as the authoritative build entrypoint.
 - If changing public API surfaces, update corresponding NUnit tests.
+- CLI pinned versions live in `CliInstallRegistry` (`src/HagiCode.Libs.Core/Discovery/`). The install table in `README.md` must match it; `CliInstallRegistryTests` (`tests/HagiCode.Libs.Core.Tests/Discovery/`) fails when they differ.
+- `tests/HagiCode.Libs.Imaging.Tests` native tests fail when the bundled libvips runtime cannot load on the current machine. Check the runtime before treating that as a regression.
 
 ## References
 
