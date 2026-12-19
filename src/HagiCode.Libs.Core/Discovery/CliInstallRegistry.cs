@@ -86,18 +86,19 @@ public static class CliInstallRegistry
             ExecutableCandidates: ["codex", "codex-cli"],
             IsPubliclyInstallable: true)
         {
-            // @openai/codex is a Node script; the native codex.exe is under vendor\<triple>\codex in the win32 platform package (checked at 0.115.0 and 0.163.0).
+            // @openai/codex is a Node script; the native codex.exe is under vendor\<triple>\ in the win32 platform package.
+            // The subfolder moved from codex\ (0.115.0) to bin\ (0.178.0, checked on x64 and arm64).
             WindowsExecutablePolicy = CliWindowsExecutablePolicy.RequireNative,
             WindowsExecutableEvidence =
-                "RequireNative. @openai/codex-win32-x64 (an alias of @openai/codex@<version>-win32-x64) holds vendor\\x86_64-pc-windows-msvc\\codex\\codex.exe "
-                + "(checked at 0.115.0 and 0.163.0); @openai/codex is a Node script. The arm64 triple and package name were not read. "
+                "RequireNative. @openai/codex-win32-x64 (an alias of @openai/codex@<version>-win32-x64) holds vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe "
+                + "(checked at 0.178.0; 0.115.0 used vendor\\x86_64-pc-windows-msvc\\codex\\codex.exe). @openai/codex is a Node script. "
                 + "The oldest release that ships the .exe was not established (the alias is not a standalone npm package name).",
             PackagedBinaryLayout = new CliPackagedBinaryLayout(
                 MainPackage: "@openai/codex",
                 Targets:
                 [
-                    new CliPackagedBinaryTarget(Architecture.X64, "@openai/codex-win32-x64", "vendor\\x86_64-pc-windows-msvc\\codex\\codex.exe"),
-                    new CliPackagedBinaryTarget(Architecture.Arm64, "@openai/codex-win32-arm64", "vendor\\aarch64-pc-windows-msvc\\codex\\codex.exe"),
+                    new CliPackagedBinaryTarget(Architecture.X64, "@openai/codex-win32-x64", "vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe"),
+                    new CliPackagedBinaryTarget(Architecture.Arm64, "@openai/codex-win32-arm64", "vendor\\aarch64-pc-windows-msvc\\bin\\codex.exe"),
                 ]),
             InstallStrategies = [NpmStrategy()],
         },

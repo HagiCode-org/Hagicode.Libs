@@ -181,7 +181,7 @@ The fixed first three do not depend on how `PATHEXT` lists them. A native `.exe`
 | --- | --- | --- | --- | --- |
 | ClaudeCode | `@anthropic-ai/claude-code` | `@anthropic-ai/claude-code-win32-x64`: `claude.exe` at the package root | 2.1.168, 2.1.307 (pin 2.1.350, layout not re-read) | `RequireNative` |
 | Copilot | `@github/copilot` (Node loader) | `@github/copilot-win32-x64`: `copilot.exe` | 1.0.60, 1.0.102, 1.0.114 (pin 1.0.128, layout not re-read) | `RequireNative` |
-| Codex | `@openai/codex` (Node script) | `@openai/codex-win32-x64`: `vendor\x86_64-pc-windows-msvc\codex\codex.exe` | 0.115.0, 0.163.0 (pin 0.178.0, layout not re-read) | `RequireNative` |
+| Codex | `@openai/codex` (Node script) | `@openai/codex-win32-x64`: `vendor\x86_64-pc-windows-msvc\bin\codex.exe` (0.115.0 used `vendor\x86_64-pc-windows-msvc\codex\codex.exe`) | 0.178.0 (pin, x64 and arm64 layout checked), 0.115.0 | `RequireNative` |
 | OpenCode | `@opencode/cli` | `@opencode/cli-windows-x64`: `bin\opencode.exe` (and `-baseline`, `-windows-arm64`) | 2.2.7 (pin 2.5.1, layout not re-read) | `PreferNative` with a packaged layout |
 | Pi, Omp, QoderCLI, Codebuddy | Node scripts | none found | 1.4.0, 18.12.6, 1.1.76, 2.172.1 | `PreferNative`, script only |
 | Kimi, Hermes, DeepAgents, Kiro, Junie, Dsh, Antigravity, Grok | not npm packages in this registry | not examined | none | `PreferNative`, not examined. Grok is not publicly installable, so CiSetup reports it as skipped and does not install it |
