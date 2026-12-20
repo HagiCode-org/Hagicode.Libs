@@ -72,6 +72,10 @@ internal sealed class PiJsonEventMapper
         private JsonElement? _pendingThinkingMessage;
         private string? _lastAssistantTextSnapshot;
 
+        // Usage of every assistant message of the run. The incremental wire format carries usage on the terminal message
+        // only, and that message is the last model call, so the earlier calls of a run with tool calls would be lost.
+        private readonly PiUsageTotals _usageTotals = new();
+
         public IReadOnlyList<CliMessage> ProcessOutputLine(string? line)
         {
             if (string.IsNullOrWhiteSpace(line))
@@ -142,6 +146,11 @@ internal sealed class PiJsonEventMapper
 
                     if (TryGetAssistantMessage(eventElement, out var assistantMessage))
                     {
+                        if (assistantMessage.TryGetProperty("usage", out var messageUsage))
+                        {
+                            _usageTotals.Add(messageUsage);
+                        }
+
                         CaptureAssistantState(
                             assistantMessage,
                             ref _assistantText,
@@ -198,12 +207,12 @@ internal sealed class PiJsonEventMapper
                             ClearPendingThinking();
                         }
 
-                        _terminalMessage = CreateTerminalMessage(
+                        _terminalMessage = WithRunUsage(CreateTerminalMessage(
                             _sessionId,
                             _assistantText,
                             _lastAssistantTextSnapshot,
                             turnMessage,
-                            sourceEventType: eventType);
+                            sourceEventType: eventType), turnMessage);
                     }
 
                     break;
@@ -221,12 +230,12 @@ internal sealed class PiJsonEventMapper
                             ref _assistantProvider,
                             ref _stopReason,
                             ref _errorText);
-                        _terminalMessage = CreateTerminalMessage(
+                        _terminalMessage = WithRunUsage(CreateTerminalMessage(
                             _sessionId,
                             _assistantText,
                             _lastAssistantTextSnapshot,
                             finalAssistantMessage,
-                            sourceEventType: eventType);
+                            sourceEventType: eventType), finalAssistantMessage);
                     }
 
                     break;
@@ -545,6 +554,38 @@ internal sealed class PiJsonEventMapper
 
             ResetIncrementalMessageState();
             return messages;
+        }
+
+        /// <summary>
+        /// Replaces the usage of a terminal message with the summed usage of the whole run. Only the incremental wire format
+        /// needs it: its assistant messages carry no usage, so the terminal message is the one place usage reaches a consumer.
+        /// The snapshot format publishes usage on every assistant message and keeps the terminal usage of the last call.
+        /// The terminal message's own usage is added when no <c>message_end</c> delivered it, so no call is missed or counted twice.
+        /// </summary>
+        private CliMessage? WithRunUsage(CliMessage? terminal, JsonElement terminalSource)
+        {
+            if (terminal is null || !_incrementalFormatSeen || terminal.Content.ValueKind != JsonValueKind.Object)
+            {
+                return terminal;
+            }
+
+            var totals = _usageTotals.Clone();
+            if (terminalSource.ValueKind == JsonValueKind.Object
+                && terminalSource.TryGetProperty("usage", out var ownUsage)
+                && ownUsage.ValueKind == JsonValueKind.Object
+                && !string.Equals(ownUsage.GetRawText(), totals.LastRaw, StringComparison.Ordinal))
+            {
+                totals.Add(ownUsage);
+            }
+
+            if (totals.Count == 0)
+            {
+                return terminal;
+            }
+
+            var content = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(terminal.Content.GetRawText()) ?? [];
+            content["usage"] = JsonSerializer.SerializeToElement(totals.ToPayload());
+            return new CliMessage(terminal.Type, JsonSerializer.SerializeToElement(content));
         }
 
         private void ResetIncrementalMessageState()

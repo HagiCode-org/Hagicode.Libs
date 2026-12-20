@@ -241,6 +241,81 @@ public sealed partial class PiProviderTests
     }
 
     [Test]
+    public void Mapper_sums_usage_of_every_model_call_into_the_terminal_message()
+    {
+        var messages = MapTwoModelCalls();
+
+        var usage = messages.Single(static message => message.Type == "terminal.completed").Content.GetProperty("usage");
+        usage.GetProperty("input").GetInt64().ShouldBe(300);
+        usage.GetProperty("output").GetInt64().ShouldBe(30);
+        usage.GetProperty("cacheRead").GetInt64().ShouldBe(4000);
+        usage.GetProperty("cacheWrite").GetInt64().ShouldBe(50);
+        usage.GetProperty("cost").GetProperty("total").GetDecimal().ShouldBe(0.03m);
+        usage.TryGetProperty("reasoning", out _).ShouldBeFalse(); // no call reported it: empty, not zero
+    }
+
+    [Test]
+    public void Mapper_keeps_the_usage_of_a_single_model_call_unchanged()
+    {
+        var messages = Map(
+            SessionLine("s-1", DateTimeOffset.UtcNow),
+            AssistantStartLine(),
+            Update(new { type = "text_delta", contentIndex = 0, delta = "Hi" }),
+            FinishLine([new { type = "text", text = "Hi" }], "stop"));
+
+        var usage = messages.Single(static message => message.Type == "terminal.completed").Content.GetProperty("usage");
+        usage.GetProperty("input").GetInt64().ShouldBe(20);
+        usage.GetProperty("output").GetInt64().ShouldBe(8);
+        usage.GetProperty("totalTokens").GetInt64().ShouldBe(28);
+    }
+
+    [Test]
+    public void Telemetry_counts_the_tokens_of_every_model_call_once()
+    {
+        var run = Telemetry.BatchCTelemetryTestSupport.Execute(new PiTelemetryExtractorFactory().Create(), MapTwoModelCalls());
+
+        run.Merged.Models.ShouldBe([new HagiCode.Libs.Core.Telemetry.TelemetryModelUsage("mock-model", 300, 30, 4000, 50, 0.03m)]);
+    }
+
+    private static IReadOnlyList<CliMessage> MapTwoModelCalls()
+    {
+        // Two model calls of one run: the first ends with a tool call, the second answers. Pi reports usage per call.
+        return Map(
+            SessionLine("s-1", DateTimeOffset.UtcNow),
+            AssistantStartLine(),
+            Update(new { type = "text_delta", contentIndex = 0, delta = "Let me check." }),
+            CallEndLines(
+                [new { type = "text", text = "Let me check." }],
+                "toolUse",
+                new { input = 100, output = 10, cacheRead = 1000, cacheWrite = 50, totalTokens = 1160, cost = new { total = 0.01 } },
+                endsRun: false),
+            AssistantStartLine(),
+            Update(new { type = "text_delta", contentIndex = 0, delta = "Done." }),
+            CallEndLines(
+                [new { type = "text", text = "Done." }],
+                "stop",
+                new { input = 200, output = 20, cacheRead = 3000, cacheWrite = 0, totalTokens = 3220, cost = new { total = 0.02 } },
+                endsRun: true));
+    }
+
+    /// <summary>The message_end and turn_end lines of one assistant message, and agent_end when it ends the run.</summary>
+    private static string CallEndLines(object[] content, string stopReason, object usage, bool endsRun)
+    {
+        var message = new { role = "assistant", content, provider = "mock", model = "mock-model", stopReason, usage };
+        var lines = new List<string>
+        {
+            Line(new { type = "message_end", message }),
+            Line(new { type = "turn_end", message, toolResults = Array.Empty<object>() })
+        };
+        if (endsRun)
+        {
+            lines.Add(Line(new { type = "agent_end", messages = new object[] { message }, willRetry = false }));
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    [Test]
     public void Mapper_emits_only_the_missing_suffix_when_text_end_extends_the_streamed_text()
     {
         var messages = Map(

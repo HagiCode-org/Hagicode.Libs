@@ -8,8 +8,10 @@ namespace HagiCode.Libs.Providers.Pi;
 /// Extracts session telemetry from the mapped Pi JSON event stream. Shared with Omp, whose mapper emits the same message shapes.
 /// <para>
 /// Token usage comes from complete assistant messages and from the terminal message. Pi's incremental wire format
-/// carries usage only on the terminal message (the last model call), so earlier model calls of a multi-call turn are
-/// not visible and Tokens is declared partial. A usage object identical to the one counted just before is not counted twice.
+/// carries usage on assistant messages only at their end, which the mapper does not forward as messages. The mapper
+/// (<c>PiJsonEventMapper</c>) therefore sums the usage of every model call of a run into the terminal message, so a run with
+/// tool calls is counted in full. Tokens stays declared partial: cost and cache fields depend on what the model provider
+/// reports. A usage object identical to the one counted just before is not counted twice.
 /// </para>
 /// </summary>
 internal class PiTelemetryExtractor(string providerName, TelemetryCompleteness capabilities) : BatchCTelemetryExtractorBase(providerName, capabilities)
