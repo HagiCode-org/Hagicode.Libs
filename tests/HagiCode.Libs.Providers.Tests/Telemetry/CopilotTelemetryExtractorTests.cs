@@ -47,7 +47,8 @@ public sealed class CopilotTelemetryExtractorTests
         extractor.Capabilities.Get(TelemetryMetricGroup.SkillInvocations).ShouldBe(TelemetryCollectionState.Collected);
         extractor.Capabilities.Get(TelemetryMetricGroup.StartupLoad).ShouldBe(TelemetryCollectionState.Partial);
         m.EndStatus.ShouldBeNull();
-        m.Startup.ShouldBeNull();
+        // Only the model is known at startup (taken from the first usage event); Hero, scenario key and phase stay empty.
+        m.Startup.ShouldBe(new TelemetryStartupFacts(Model: m.Models[0].Model));
         m.Models[0].EstimatedCostUsd.ShouldBeNull();
         m.Models[0].CacheWriteTokens.ShouldBeNull();
         m.Process!.ElapsedMs.ShouldBeNull();
@@ -85,5 +86,24 @@ public sealed class CopilotTelemetryExtractorTests
         var brokenJson = extractor.Extract(new CliMessage("event.raw", JsonSerializer.SerializeToElement(new { type = "event.raw", raw_event_type = "AssistantUsageEvent", text = "{not json" })));
         brokenJson.RejectedCount.ShouldBe(1);
         brokenJson.Delta.Completeness.Get(TelemetryMetricGroup.Tokens).ShouldBe(TelemetryCollectionState.Partial);
+    }
+
+    [Test]
+    public void First_usage_model_becomes_the_startup_model_once()
+    {
+        var extractor = new CopilotTelemetryExtractor();
+        CliMessage Usage(string id, string model) => new("event.raw", JsonSerializer.SerializeToElement(new
+        {
+            type = "event.raw",
+            raw_event_type = "AssistantUsageEvent",
+            text = JsonSerializer.Serialize(new { id, data = new { model, inputTokens = 10, outputTokens = 2 } }),
+        }));
+
+        var first = extractor.Extract(Usage("u1", "gpt-6.2-sol"));
+        var second = extractor.Extract(Usage("u2", "claude-opus-5.5"));
+
+        first.Delta.Startup.ShouldBe(new TelemetryStartupFacts(Model: "gpt-6.2-sol"));
+        second.Delta.Startup.ShouldBeNull();
+        second.Delta.Models.Single().Model.ShouldBe("claude-opus-5.5");
     }
 }

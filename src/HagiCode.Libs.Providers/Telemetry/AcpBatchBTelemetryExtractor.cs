@@ -223,12 +223,19 @@ public abstract class AcpBatchBTelemetryExtractor : SessionTelemetryExtractorBas
                 cost = ticks / XaiUsdTicksPerDollar;
             }
 
-            var model = Identifier(GetString(candidate, "modelId") ?? GetString(candidate, "model"), MaxModelLength, allowModelChars: true) ?? "unknown";
+            // The model may sit beside the token fields or elsewhere on the message (for example in result._meta while the
+            // tokens are in result.usage), so look through every candidate before giving up.
+            var model = ReadModel(candidate) ?? ReadModel(content) ?? UsageCandidates(content).Select(ReadModel).FirstOrDefault(static x => x is not null) ?? "unknown";
             return new TelemetryModelUsage(model, input, output, cacheRead, cacheWrite, cost);
         }
 
         return null;
     }
+
+    private static string? ReadModel(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+            ? Identifier(GetString(element, "modelId") ?? GetString(element, "model"), MaxModelLength, allowModelChars: true)
+            : null;
 
     private static IEnumerable<JsonElement> UsageCandidates(JsonElement content)
     {

@@ -24,6 +24,7 @@ public sealed class CopilotTelemetryExtractor : SessionTelemetryExtractorBase
     private static readonly string[] PathProperties = ["path", "file_path", "filePath", "file"];
 
     private readonly Dictionary<string, ToolState> _tools = new(StringComparer.Ordinal);
+    private bool _startupModelEmitted;
     private long _deltaBytesSinceSnapshot;
 
     /// <summary>Gets the capabilities of the Copilot extractor.</summary>
@@ -185,8 +186,11 @@ public sealed class CopilotTelemetryExtractor : SessionTelemetryExtractorBase
                     LongProperty(data, "outputTokens"),
                     LongProperty(data, "cacheReadTokens"),
                     LongProperty(data, "cacheWriteTokens"));
+                // A session can run several models, so only the first one named becomes the startup model, as Claude Code does.
+                var startup = !_startupModelEmitted && model != "unknown" ? new TelemetryStartupFacts(Model: model) : null;
+                _startupModelEmitted |= startup is not null;
                 return new TelemetryExtraction(
-                    new SessionTelemetryDelta { Models = [usage] },
+                    new SessionTelemetryDelta { Models = [usage], Startup = startup },
                     eventId is null ? null : $"copilot:usage:{eventId}");
             case "SessionSkillsLoadedEvent":
                 var skills = new List<TelemetryLoadedSkill>();

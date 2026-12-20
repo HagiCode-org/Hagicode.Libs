@@ -41,4 +41,17 @@ public sealed class GrokTelemetryExtractorTests : AcpBatchBTelemetryExtractorTes
 
     protected override CliMessage Terminal(JsonElement promptResult) =>
         GrokAcpMessageMapper.CreateTerminalMessage("fixture-session-1", promptResult, permissionRejected: false);
+
+    [Test]
+    public void Model_in_result_meta_names_the_tokens_when_the_usage_object_does_not()
+    {
+        using var document = JsonDocument.Parse("""{"usage":{"inputTokens":10,"outputTokens":5},"_meta":{"modelId":"grok/grok-4.7@500k"}}""");
+        var message = new CliMessage("terminal.completed", JsonSerializer.SerializeToElement(new { type = "terminal.completed", result = document.RootElement }));
+
+        var model = CreateExtractor(TimeProvider.System).Extract(message).Delta.Models.Single();
+
+        model.Model.ShouldBe("grok/grok-4.7@500k");
+        model.InputTokens.ShouldBe(10);
+        model.OutputTokens.ShouldBe(5);
+    }
 }
