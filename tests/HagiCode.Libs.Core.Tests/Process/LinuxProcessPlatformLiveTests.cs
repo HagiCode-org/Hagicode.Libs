@@ -150,6 +150,15 @@ public sealed class LinuxProcessPlatformLiveTests
     {
         var cgroup = LinuxCgroupMembership.ParseUnifiedPath(File.ReadAllText(Path.Combine("/proc", pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "cgroup")));
         var leaf = cgroup?[(cgroup.LastIndexOf('/') + 1)..];
+
+        // When this test process itself runs inside a run-*.scope (a CI job or an agent started with systemd-run), the child
+        // inherits that scope until systemd-run moves it into its own. Only a scope other than ours counts as the child's scope.
+        var ownCgroup = LinuxCgroupMembership.ParseUnifiedPath(File.ReadAllText("/proc/self/cgroup"));
+        if (string.Equals(cgroup?.TrimEnd('/'), ownCgroup?.TrimEnd('/'), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         return leaf is not null && leaf.StartsWith("run-", StringComparison.Ordinal) && leaf.EndsWith(".scope", StringComparison.Ordinal);
     }
 
