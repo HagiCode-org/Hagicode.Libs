@@ -78,7 +78,8 @@ internal sealed class OwnedCopilotCli : IAsyncDisposable
         string? ownerSessionId,
         TimeSpan startupTimeout,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string?>? environmentVariables = null)
+        IReadOnlyDictionary<string, string?>? environmentVariables = null,
+        ICliResourceLimitProvider? resourceLimitProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
         ArgumentNullException.ThrowIfNull(cliArgs);
@@ -120,6 +121,10 @@ internal sealed class OwnedCopilotCli : IAsyncDisposable
         }
 
         startInfo.Environment[ConnectionTokenVariableName] = connectionToken;
+
+        // The headless CLI is an agent process, so it runs under the shared memory and CPU scope when limits are configured.
+        // systemd-run execs the CLI inside the scope, so the started pid stays the CLI itself for the ledger and for TryKill.
+        CgroupScopeLauncher.Apply(startInfo, resourceLimitProvider);
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         var output = new StringBuilder();

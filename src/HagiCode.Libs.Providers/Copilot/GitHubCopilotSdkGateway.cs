@@ -19,24 +19,27 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
     private readonly ICopilotSdkClientFactory _clientFactory;
     private readonly TimeSpan _idleWatchdogInterval;
     private readonly CliProcessManager? _processManager;
+    private readonly ICliResourceLimitProvider? _resourceLimitProvider;
 
     internal GitHubCopilotSdkGateway()
         : this(processManager: null)
     {
     }
 
-    internal GitHubCopilotSdkGateway(CliProcessManager? processManager)
-        : this(new GitHubCopilotSdkClientFactory(), processManager: processManager)
+    internal GitHubCopilotSdkGateway(CliProcessManager? processManager, ICliResourceLimitProvider? resourceLimitProvider = null)
+        : this(new GitHubCopilotSdkClientFactory(), processManager: processManager, resourceLimitProvider: resourceLimitProvider)
     {
     }
 
     internal GitHubCopilotSdkGateway(
         ICopilotSdkClientFactory clientFactory,
         TimeSpan? idleWatchdogInterval = null,
-        CliProcessManager? processManager = null)
+        CliProcessManager? processManager = null,
+        ICliResourceLimitProvider? resourceLimitProvider = null)
     {
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
         _processManager = processManager;
+        _resourceLimitProvider = resourceLimitProvider;
         _idleWatchdogInterval = idleWatchdogInterval ?? DefaultIdleWatchdogInterval;
     }
 
@@ -64,7 +67,8 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                         request.OwnerSessionId,
                         request.StartupTimeout,
                         startupCancellationTokenSource.Token,
-                        request.EnvironmentVariables)
+                        request.EnvironmentVariables,
+                        _resourceLimitProvider)
                     .ConfigureAwait(false);
             }
 

@@ -53,7 +53,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRuntimeEnvironmentResolver, RuntimeEnvironmentResolver>();
         services.AddSingleton<ICliExecutionPolicy, AllowAllCliExecutionPolicy>();
         services.AddSingleton<ICliExecutionFacade, CliExecutionFacade>();
-        services.AddSingleton<ICopilotSdkGateway>(serviceProvider => new GitHubCopilotSdkGateway(serviceProvider.GetRequiredService<CliProcessManager>()));
+        services.AddSingleton<ICopilotSdkGateway>(serviceProvider => new GitHubCopilotSdkGateway(
+            serviceProvider.GetRequiredService<CliProcessManager>(),
+            serviceProvider.GetService<ICliResourceLimitProvider>()));
         services.AddSingleton<ICliAcpSessionPool, CliAcpSessionPool>();
         services.AddSingleton<CliProviderPoolCoordinator>();
         services.AddSingleton(static _ =>
