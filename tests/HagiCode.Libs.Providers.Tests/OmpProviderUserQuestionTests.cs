@@ -707,7 +707,7 @@ public sealed class OmpProviderUserQuestionTests
         }
 
         json.AddRange(state.Complete(0, string.Empty));
-        rpc.Select(static message => message.Type).ShouldBe(["session.started", "assistant", "assistant.thought", "terminal.completed"]);
+        rpc.Select(static message => message.Type).ShouldBe(["session.started", "assistant.thought", "assistant", "terminal.completed"]);
         rpc.Select(static message => message.Content.GetRawText()).ShouldBe(json.Select(static message => message.Content.GetRawText()));
     }
 
