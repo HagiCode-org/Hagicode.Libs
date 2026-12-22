@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using HagiCode.Libs.Providers.Codex;
 using ManagedCode.CodexSharpSDK.Client;
@@ -250,6 +251,12 @@ internal sealed class CodexAppServerSession : IAsyncDisposable
                 : _client.TrySteerAsync(steerId, threadId, text, _steerDeliveryTimeout, steering, cancellationToken);
         });
     }
+
+    /// <summary>Reads the signed-in account (<c>account/read</c>).</summary>
+    public Task<JsonElement> ReadAccountAsync(CancellationToken cancellationToken) => _client.ReadAccountAsync(cancellationToken);
+
+    /// <summary>Reads the account's plan rate limits (<c>account/rateLimits/read</c>).</summary>
+    public Task<JsonElement> ReadRateLimitsAsync(CancellationToken cancellationToken) => _client.ReadRateLimitsAsync(cancellationToken);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

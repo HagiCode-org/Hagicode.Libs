@@ -36,6 +36,8 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     private const string TurnSteerMethod = "turn/steer";
     private const string TurnInterruptMethod = "turn/interrupt";
     private const string FeatureListMethod = "experimentalFeature/list";
+    private const string AccountReadMethod = "account/read";
+    private const string AccountRateLimitsReadMethod = "account/rateLimits/read";
     private const string UserInputRequestMethod = "item/tool/requestUserInput";
     private const string CommandApprovalMethod = "item/commandExecution/requestApproval";
     private const string FileChangeApprovalMethod = "item/fileChange/requestApproval";
@@ -127,6 +129,20 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
         await NotifyAsync(InitializedMethod, null, cancellationToken).ConfigureAwait(false);
         return ReadString(result, "userAgent");
     }
+
+    /// <summary>
+    /// Reads the signed-in account with <c>account/read</c>, without refreshing its token.
+    /// </summary>
+    /// <returns>The reply, <c>{"account": {"type", "planType"} | null, ...}</c>.</returns>
+    public Task<JsonElement> ReadAccountAsync(CancellationToken cancellationToken)
+        => RequestAsync(AccountReadMethod, new JsonObject { ["refreshToken"] = false }, cancellationToken);
+
+    /// <summary>
+    /// Reads the account's plan rate limits with <c>account/rateLimits/read</c>.
+    /// </summary>
+    /// <returns>The reply, <c>{"rateLimits", "rateLimitsByLimitId", "rateLimitResetCredits", ...}</c>.</returns>
+    public Task<JsonElement> ReadRateLimitsAsync(CancellationToken cancellationToken)
+        => RequestAsync(AccountRateLimitsReadMethod, null, cancellationToken);
 
     /// <summary>
     /// Whether the server lists an experimental feature by name, across all pages of the list.

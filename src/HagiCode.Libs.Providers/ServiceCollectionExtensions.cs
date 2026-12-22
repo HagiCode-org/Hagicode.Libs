@@ -19,11 +19,13 @@ using HagiCode.Libs.Providers.OpenCode;
 using HagiCode.Libs.Providers.Omp;
 using HagiCode.Libs.Providers.Pi;
 using HagiCode.Libs.Providers.Pooling;
+using HagiCode.Libs.Providers.Quota;
 using HagiCode.Libs.Providers.Telemetry;
 using HagiCode.Libs.Core.Telemetry;
 using HagiCode.Libs.Providers.QoderCli;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace HagiCode.Libs.Providers;
 
@@ -118,6 +120,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICliProvider<OmpOptions>>(serviceProvider => serviceProvider.GetRequiredService<OmpProvider>());
         services.AddSingleton<ICliProvider<QoderCliOptions>>(serviceProvider => serviceProvider.GetRequiredService<QoderCliProvider>());
         services.AddSingleton<ICliProvider<DshOptions>>(serviceProvider => serviceProvider.GetRequiredService<DshProvider>());
+        AddQuotaProbes(services);
         services.AddSingleton(static serviceProvider =>
         {
             var registry = new ProviderRegistry();
@@ -224,5 +227,33 @@ public static class ServiceCollectionExtensions
         }
 
         services.AddSingleton<SessionTelemetryExtractorRegistry>();
+    }
+
+    private static void AddQuotaProbes(IServiceCollection services)
+    {
+        services.AddSingleton<IProviderQuotaProbe>(static serviceProvider => new ClaudeCodeQuotaProbe(
+            serviceProvider.GetRequiredService<CliExecutableResolver>(),
+            serviceProvider.GetRequiredService<ICliExecutionFacade>(),
+            serviceProvider.GetRequiredService<IRuntimeEnvironmentResolver>(),
+            usageReader: new ClaudeOAuthUsageReader()));
+        services.AddSingleton<IProviderQuotaProbe>(static serviceProvider => new CodexQuotaProbe(
+            serviceProvider.GetRequiredService<CliExecutableResolver>(),
+            new CodexAppServerQuotaSessionFactory(
+                serviceProvider.GetRequiredService<CliProcessManager>(),
+                serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<CodexQuotaProbe>()),
+            serviceProvider.GetRequiredService<IRuntimeEnvironmentResolver>()));
+        services.AddSingleton<IProviderQuotaProbe>(static serviceProvider => new CopilotQuotaProbe(
+            serviceProvider.GetRequiredService<CliExecutableResolver>(),
+            new CopilotSdkQuotaReader(),
+            serviceProvider.GetRequiredService<IRuntimeEnvironmentResolver>()));
+        services.AddSingleton<IProviderQuotaProbe>(static serviceProvider => new GrokQuotaProbe(
+            serviceProvider.GetRequiredService<CliExecutableResolver>(),
+            serviceProvider.GetRequiredService<ICliExecutionFacade>(),
+            serviceProvider.GetRequiredService<IRuntimeEnvironmentResolver>()));
+        services.AddSingleton<IProviderQuotaProbe>(static serviceProvider => new AntigravityQuotaProbe(
+            serviceProvider.GetRequiredService<CliExecutableResolver>(),
+            serviceProvider.GetRequiredService<ICliExecutionFacade>(),
+            serviceProvider.GetRequiredService<IRuntimeEnvironmentResolver>()));
+        services.AddSingleton<ProviderQuotaService>();
     }
 }

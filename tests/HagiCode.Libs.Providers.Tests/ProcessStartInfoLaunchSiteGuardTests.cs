@@ -17,6 +17,7 @@ public sealed partial class ProcessStartInfoLaunchSiteGuardTests
     {
         ["Codex/Vendored/Internal/CodexCliMetadataReader.cs"] = (2, "Reads `codex --version` and `npm view` metadata; neither is an agent run."),
         ["Codebuddy/CodebuddyProvider.cs"] = (1, "Reads `codebuddy --version` to decide whether steering is available; not an agent run."),
+        ["Quota/ClaudeCodeUsageReader.cs"] = (1, "Runs macOS `security find-generic-password` to read Claude Code's stored sign-in; not an agent run."),
     };
 
     [Test]

@@ -127,6 +127,10 @@ await foreach (var message in opencode.ExecuteAsync(
 - `hermes` -> `hermes-cli`
 - `opencode` -> `open-code`, `opencode-cli`
 
+## Provider quota
+
+`ProviderQuotaService` (registered by `AddHagiCodeLibs`) reads the plan limits and reset times of the accounts that Claude Code, Codex, Copilot, Grok and Antigravity are signed in to, each through the CLI's own channel (`claude /usage`, `codex app-server`, the Copilot SDK, `grok usage --json`, `agy usage --json`). Claude Code's and Codex's limit resets go into `Details` as `resetCredits.*`; Claude's come from a read-only request to Claude's OAuth usage endpoint, because `/usage` does not print them. See [`docs/provider-quota-probes.md`](docs/provider-quota-probes.md).
+
 ## CLI install metadata
 
 ### CLI install registry
@@ -573,6 +577,7 @@ Verified on an unpackaged Windows 11 host (build 26200, .NET 10.0.404, 2026-11-2
 - Skills online API: [`docs/skills-online-api-reference.md`](docs/skills-online-api-reference.md)
 - CLI discovery: [`docs/agent-cli-discovery-guide.md`](docs/agent-cli-discovery-guide.md)
 - Grok Build feature matrix: [`docs/grok-feature-matrix.md`](docs/grok-feature-matrix.md)
+- Provider quota probes: [`docs/provider-quota-probes.md`](docs/provider-quota-probes.md)
 
 ## Design goals
 
