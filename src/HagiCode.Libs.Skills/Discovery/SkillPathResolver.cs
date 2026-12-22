@@ -28,6 +28,12 @@ internal static class SkillPathResolver
         return path.StartsWith(prefix, PathComparison);
     }
 
+    /// <summary>True when both real paths name the same location, compared as the platform compares paths.</summary>
+    public static bool PathsEqual(string left, string right) => string.Equals(
+        Path.TrimEndingDirectorySeparator(left),
+        Path.TrimEndingDirectorySeparator(right),
+        PathComparison);
+
     /// <summary>True when the entry itself is a symbolic link or junction (its link target is not null).</summary>
     public static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 

@@ -1,5 +1,6 @@
 using HagiCode.Libs.Skills;
 using HagiCode.Libs.Skills.Discovery;
+using HagiCode.Libs.Skills.Global;
 using HagiCode.Libs.Skills.OnlineApi;
 using HagiCode.Libs.Skills.OnlineApi.Providers;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,33 @@ public sealed class DependencyInjectionTests
 
         first.ShouldBeOfType<SkillFolderScanner>();
         second.ShouldBeSameAs(first);
+    }
+
+    [Test]
+    public void AddHagiCodeSkills_registers_the_global_skill_lister_as_a_singleton()
+    {
+        var services = new ServiceCollection();
+        services.AddHagiCodeSkills();
+
+        using var serviceProvider = services.BuildServiceProvider();
+        var first = serviceProvider.GetRequiredService<IGlobalSkillLister>();
+        var second = serviceProvider.GetRequiredService<IGlobalSkillLister>();
+
+        first.ShouldBeOfType<GlobalSkillLister>();
+        second.ShouldBeSameAs(first);
+    }
+
+    [Test]
+    public void AddHagiCodeSkills_keeps_an_earlier_global_skill_lister_registration()
+    {
+        var services = new ServiceCollection();
+        var custom = new Moq.Mock<IGlobalSkillLister>().Object;
+        services.AddSingleton(custom);
+        services.AddHagiCodeSkills();
+
+        using var serviceProvider = services.BuildServiceProvider();
+
+        serviceProvider.GetRequiredService<IGlobalSkillLister>().ShouldBeSameAs(custom);
     }
 
     [Test]
