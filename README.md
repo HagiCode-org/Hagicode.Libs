@@ -415,7 +415,7 @@ If you omit `Model`, the provider forwards no model override so qodercli can use
 
 ## Agent memory limits (Linux)
 
-An agent CLI and the commands it starts can be capped at a memory limit, a CPU limit, or both. When a limit is active, `CliProcessManager` and the launchers that build their own start information (Codex exec, the Codex app-server and OpenCode, through `CgroupScopeLauncher`) start the CLI inside a systemd user scope. The scope charges the agent and every process it starts. `systemd-run --scope` replaces itself with the CLI, so the tracked process id, the standard streams and the exit code are the CLI's, and `ProcessResult.ResolvedExecutablePath` and `CommandPreview` still name the CLI.
+An agent CLI and the commands it starts can be capped at a memory limit, a CPU limit, or both. When a limit is active, `CliProcessManager` and the launchers that build their own start information (Codex exec, the Codex app-server, OpenCode and the Copilot headless CLI, through `CgroupScopeLauncher`) start the CLI inside a systemd user scope. The scope charges the agent and every process it starts. `systemd-run --scope` replaces itself with the CLI, so the tracked process id, the standard streams and the exit code are the CLI's, and `ProcessResult.ResolvedExecutablePath` and `CommandPreview` still name the CLI.
 
 The limits come from `ICliResourceLimitProvider`. `AddHagiCodeLibs()` registers `EnvironmentCliResourceLimitProvider` with `TryAddSingleton`. It reads two independent variables on every launch:
 

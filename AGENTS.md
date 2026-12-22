@@ -49,6 +49,7 @@ Tier markers, switch variables and filter expressions: `docs/testing-tiers.md`.
 - Treat the solution file (`.slnx`) as the authoritative build entrypoint.
 - If changing public API surfaces, update corresponding NUnit tests.
 - CLI pinned versions live in `CliInstallRegistry` (`src/HagiCode.Libs.Core/Discovery/`). The install table in `README.md` must match it; `CliInstallRegistryTests` (`tests/HagiCode.Libs.Core.Tests/Discovery/`) fails when they differ.
+- The Core and Providers test assemblies clear an inherited `NODE_OPTIONS` for the whole run (`AmbientNodeOptionsSetUpFixture` in each `tests/*/AmbientNodeOptionsSetUpFixture.cs`) and restore it afterwards, because launch tests assert the exact `NODE_OPTIONS` a child process gets. Keep this fixture; new tests that check launch environments must not depend on the developer's or CI runner's `NODE_OPTIONS`.
 - `tests/HagiCode.Libs.Imaging.Tests` native tests fail when the bundled libvips runtime cannot load on the current machine. Check the runtime before treating that as a regression.
 
 ## References
