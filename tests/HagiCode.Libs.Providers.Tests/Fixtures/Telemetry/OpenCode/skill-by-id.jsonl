@@ -1,0 +1,3 @@
+{"type":"tool.call","content":{"type":"tool.call","session_id":"ses_1","tool_call_id":"c1","status":"pending","update":{"toolCallId":"c1","name":"skill","title":"skill","kind":"other","status":"pending","toolKind":"other","rawInput":{}}}}
+{"type":"tool.update","content":{"type":"tool.update","session_id":"ses_1","tool_call_id":"c1","status":"in_progress","update":{"toolCallId":"c1","status":"in_progress","title":"skill","kind":"other","toolKind":"other","rawInput":{"id":"my-skill"}}}}
+{"type":"tool.completed","content":{"type":"tool.completed","session_id":"ses_1","tool_call_id":"c1","status":"completed","update":{"toolCallId":"c1","status":"completed","kind":"other","toolKind":"other","rawOutput":"loaded"}}}

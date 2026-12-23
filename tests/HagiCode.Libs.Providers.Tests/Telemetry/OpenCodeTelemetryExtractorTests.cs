@@ -47,6 +47,14 @@ public sealed class OpenCodeTelemetryExtractorTests
     }
 
     [Test]
+    public void Counts_a_skill_named_by_id_in_a_later_update()
+    {
+        var run = Execute(Factory.Create(), Load("OpenCode", "skill-by-id"));
+
+        run.Merged.SkillInvocations.ShouldBe([new TelemetrySkillInvocation("my-skill", "", 1)]);
+    }
+
+    [Test]
     public void Cancelled_prompt_is_interrupted_and_zero_usage_is_reported_as_zero()
     {
         var run = Execute(Factory.Create(), Load("OpenCode", "cancelled-turn"));

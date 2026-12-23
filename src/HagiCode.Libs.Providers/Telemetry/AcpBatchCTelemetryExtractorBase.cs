@@ -332,7 +332,8 @@ internal abstract class BatchCTelemetryExtractorBase : SessionTelemetryExtractor
             return null;
         }
 
-        var name = GetString(rawInput, "name");
+        // OpenCode 2.x names the skill in `id`; earlier releases used `name`.
+        var name = GetString(rawInput, "name") ?? GetString(rawInput, "id");
         return IsSafeName(name) ? name : null;
     }
 
