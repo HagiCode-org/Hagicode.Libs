@@ -93,7 +93,7 @@ The `tool.started` message includes `tool_call_id`, `tool_name`, and `arguments`
 
 ### Copilot Fusion compatibility
 
-The provider uses `Microsoft.Copilot.SDK` `2.0.1` with Copilot CLI protocol v4. Copilot CLI `1.0.128` is the pinned runtime version (it reports protocol v4). The native Fusion field for create and resume is `GitHub.Capi.FusionTier`. The official [Copilot CLI model-selection guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/choose-a-model) documents `fusion` with `--fusion-tier standard|high|max`.
+The provider uses `Microsoft.Copilot.SDK` `2.0.2` with Copilot CLI protocol v4. Copilot CLI `1.0.128` is the pinned runtime version (it reports protocol v4). The native Fusion field for create and resume is `GitHub.Capi.FusionTier`. The official [Copilot CLI model-selection guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/choose-a-model) documents `fusion` with `--fusion-tier standard|high|max`.
 
 CLI `1.0.128` omits `--fusion-tier` from help and validates it in the argument parser. When help omits it, preflight passes an intentionally invalid tier and requires the parser's rejection to list `standard, high, max`. Probes use the same executable and environment as the SDK.
 
