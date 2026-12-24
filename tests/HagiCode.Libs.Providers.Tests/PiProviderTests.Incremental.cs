@@ -416,6 +416,22 @@ public sealed partial class PiProviderTests
         call.Content.GetProperty("update").GetProperty("rawInput").GetProperty("pattern").GetString().ShouldBe("x");
     }
 
+    [Test]
+    public void Mapper_completes_a_nested_tool_call_from_its_execution_end()
+    {
+        var messages = Map(
+            SessionLine("s-1", DateTimeOffset.UtcNow),
+            AssistantStartLine(),
+            Update(new { type = "toolcall_end", contentIndex = 0, toolCall = new { type = "toolCall", id = "call-1", name = "codemode", arguments = new { code = "x" } } }),
+            Line(new { type = "tool_execution_start", toolCallId = "call-1/1", toolName = "read", args = new { path = "SKILL.md" }, parentToolCallId = "call-1" }),
+            Line(new { type = "tool_execution_end", toolCallId = "call-1/1", toolName = "read", result = new { content = new[] { new { type = "text", text = "# Skill\nbody" } } }, isError = false, parentToolCallId = "call-1" }),
+            Line(new { type = "tool_execution_end", toolCallId = "call-1", toolName = "codemode", result = new { content = new[] { new { type = "text", text = "done" } } }, isError = false }));
+
+        var completed = messages.Single(static message => message.Type == "tool.completed");
+        completed.Content.GetProperty("tool_call_id").GetString().ShouldBe("call-1/1");
+        completed.Content.GetProperty("update").GetProperty("message").GetString().ShouldBe("# Skill\nbody");
+    }
+
     public static IEnumerable<string> GoldenMarkdownSamples() => new[]
     {
         "## H2\n\n### H3\n\n- [x] 1.1–1.4\n- item\n\n| col | val |\n| --- | --- |\n| a | b |\n\n**bold** 中文Latin\n\nSummary done.\n\nSystem follow-up",

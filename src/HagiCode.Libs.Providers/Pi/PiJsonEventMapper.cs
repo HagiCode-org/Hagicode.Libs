@@ -141,6 +141,10 @@ internal sealed class PiJsonEventMapper
 
                     break;
 
+                case "tool_execution_end":
+                    messages.AddRange(ProcessNestedToolExecutionEnd(eventElement));
+                    break;
+
                 case "message_end":
                     messages.AddRange(ProcessToolResultMessageEnd(eventElement));
 
@@ -669,6 +673,29 @@ internal sealed class PiJsonEventMapper
             }
 
             return new CliMessage(messageType, JsonSerializer.SerializeToElement(payload));
+        }
+
+        /// <summary>
+        /// A call another tool made (a <c>codemode</c> script, <c>ctx.executeTool()</c>) has no tool result message: its
+        /// result is only on <c>tool_execution_end</c>. Calls the model made keep completing from their result message.
+        /// </summary>
+        private IReadOnlyList<CliMessage> ProcessNestedToolExecutionEnd(JsonElement eventElement)
+        {
+            if (NormalizeOptional(GetString(eventElement, "parentToolCallId")) is null
+                || NormalizeOptional(GetString(eventElement, "toolCallId")) is not { } toolCallId
+                || !eventElement.TryGetProperty("result", out var result)
+                || result.ValueKind != JsonValueKind.Object)
+            {
+                return [];
+            }
+
+            return ProcessToolResult(JsonSerializer.SerializeToElement(new
+            {
+                toolCallId,
+                toolName = GetString(eventElement, "toolName"),
+                isError = TryGetBoolean(eventElement, "isError") == true,
+                content = result.TryGetProperty("content", out var content) ? content : default(JsonElement?),
+            }));
         }
 
         private IReadOnlyList<CliMessage> ProcessToolResultMessageEnd(JsonElement eventElement)
