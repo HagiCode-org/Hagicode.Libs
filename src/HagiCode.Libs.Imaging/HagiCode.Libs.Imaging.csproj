@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <PackageId>HagiCode.Libs.Imaging</PackageId>
     <Description>In-process AVIF conversion for HagiCode hosts: PNG, JPEG, WebP, GIF and AVIF sources to AVIF using bundled libvips native libraries. No external executable, no PATH lookup, no child process.</Description>
     <PackageTags>hagicode;imaging;avif;image;libvips;conversion;thumbnail</PackageTags>

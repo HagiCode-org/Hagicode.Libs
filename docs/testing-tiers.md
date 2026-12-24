@@ -1,6 +1,6 @@
 # Test tiers and run profiles
 
-Hagicode.Libs tests are NUnit 4.6.1 tests. Each test carries zero or more tier markers. A test with no marker is a unit test. The profiles below select tests with one filter each, and the default `dotnet test` runs the `regression` profile.
+Hagicode.Libs tests are NUnit 5.0.0 tests. Each test carries zero or more tier markers. A test with no marker is a unit test. The profiles below select tests with one filter each, and the default `dotnet test` runs the `regression` profile.
 
 Run every command from `repos/Hagicode.Libs/`. Counts are measured on 2026-10-15 with all switches unset.
 

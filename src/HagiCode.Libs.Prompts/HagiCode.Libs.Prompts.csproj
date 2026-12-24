@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <PackageId>HagiCode.Libs.Prompts</PackageId>
     <Description>File-backed Handlebars prompt catalog loading, override merging, locale fallback, diagnostics, and rendering for HagiCode hosts.</Description>
     <PackageTags>hagicode;prompts;handlebars;templates;localization;diagnostics</PackageTags>

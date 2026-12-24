@@ -6,7 +6,7 @@
 [![NuGet Providers](https://img.shields.io/nuget/v/HagiCode.Libs.Providers?logo=nuget&label=Libs.Providers)](https://www.nuget.org/packages/HagiCode.Libs.Providers)
 [![NuGet publish](https://img.shields.io/github/actions/workflow/status/HagiCode-org/Hagicode.Libs/nuget-publish.yml?branch=main&label=NuGet%20publish)](https://github.com/HagiCode-org/Hagicode.Libs/actions/workflows/nuget-publish.yml)
 
-`HagiCode.Libs` is a lightweight .NET 10 library workspace for reusable HagiCode CLI integrations and repository exploration.
+`HagiCode.Libs` is a lightweight .NET 11 library workspace for reusable HagiCode CLI integrations and repository exploration.
 
 ## Projects
 

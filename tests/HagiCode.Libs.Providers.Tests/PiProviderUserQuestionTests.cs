@@ -1179,11 +1179,10 @@ public sealed class PiProviderUserQuestionTests
         return messages;
     }
 
-    private static Task AssertCanceledAsync(Task run)
+    private static async Task AssertCanceledAsync(Task run)
     {
-        var exception = Assert.CatchAsync<OperationCanceledException>(() => run.WaitAsync(TestTimeout));
+        var exception = await Assert.CatchAsync<OperationCanceledException>(() => run.WaitAsync(TestTimeout));
         exception.ShouldBeAssignableTo<OperationCanceledException>();
-        return Task.CompletedTask;
     }
 
     private static async Task<CliMessage> ReadUntilAsync(ChannelReader<CliMessage> reader, Func<CliMessage, bool> predicate)

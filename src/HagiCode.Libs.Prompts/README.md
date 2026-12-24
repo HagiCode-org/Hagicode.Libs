@@ -1,6 +1,6 @@
 # HagiCode.Libs.Prompts
 
-`HagiCode.Libs.Prompts` extracts the file-backed Handlebars prompt management core from `hagicode-core` into a reusable .NET 10 package. It loads `{scenario}.{locale}.json` plus `{scenario}.{locale}.hbs` pairs, merges an optional override directory, resolves locale fallback, caches compiled templates, and reports diagnostics without forcing host applications to read prompt files directly.
+`HagiCode.Libs.Prompts` extracts the file-backed Handlebars prompt management core from `hagicode-core` into a reusable .NET 11 package. It loads `{scenario}.{locale}.json` plus `{scenario}.{locale}.hbs` pairs, merges an optional override directory, resolves locale fallback, caches compiled templates, and reports diagnostics without forcing host applications to read prompt files directly.
 
 ## What is included
 

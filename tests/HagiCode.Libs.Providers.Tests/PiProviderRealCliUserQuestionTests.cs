@@ -151,7 +151,7 @@ public sealed class PiProviderRealCliUserQuestionTests
             }
         };
 
-        var exception = Assert.CatchAsync<OperationCanceledException>(act);
+        var exception = await Assert.CatchAsync<OperationCanceledException>(act);
         TestContext.Out.WriteLine($"cancel took {cancelled.Elapsed.TotalMilliseconds:F0} ms; pi process stops requested: {manager.StopCalls}; pids: {string.Join(",", manager.Pids)}");
 
         exception.ShouldBeAssignableTo<OperationCanceledException>();

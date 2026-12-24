@@ -1,6 +1,6 @@
 # HagiCode.Libs.Skills
 
-`HagiCode.Libs.Skills` is a reusable .NET 10 package for skills-oriented integrations.
+`HagiCode.Libs.Skills` is a reusable .NET 11 package for skills-oriented integrations.
 
 Its first shipped capability is the `OnlineApi` module, which wraps the documented remote skills endpoints with typed models and a provider-agnostic client.
 

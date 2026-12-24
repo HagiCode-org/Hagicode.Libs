@@ -8,7 +8,7 @@ style: product
 
 ## Product focus
 
-- Introduce `HagiCode.Libs` as a set of .NET 10 NuGet libraries that give applications ready-made integrations with AI coding CLIs (Claude Code, Codex, Copilot, OpenCode, Pi and the other providers in `src/`), plus prompt catalog loading and rendering, a typed skills online API client, in-process AVIF image conversion and Git repository exploration.
+- Introduce `HagiCode.Libs` as a set of .NET 11 NuGet libraries that give applications ready-made integrations with AI coding CLIs (Claude Code, Codex, Copilot, OpenCode, Pi and the other providers in `src/`), plus prompt catalog loading and rendering, a typed skills online API client, in-process AVIF image conversion and Git repository exploration.
 - Address .NET developers who add the `HagiCode.Libs.*` packages to their applications; this repository is a developer-facing library, so usage-level detail belongs in the README.
 - Open with the workspace description, the license and package badges, and the project list, then show how to use the libraries.
 

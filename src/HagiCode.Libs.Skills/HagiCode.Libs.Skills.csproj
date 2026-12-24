@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <PackageId>HagiCode.Libs.Skills</PackageId>
     <Description>Skills-focused reusable infrastructure for HagiCode consumers. The first shipped module provides a typed online API client for search, well-known discovery, audit, telemetry, and GitHub metadata operations.</Description>
     <PackageTags>hagicode;skills;online-api;well-known;github;telemetry;audit</PackageTags>

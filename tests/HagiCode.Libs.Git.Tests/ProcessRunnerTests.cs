@@ -110,13 +110,13 @@ public sealed class ProcessRunnerTests : GitTestBase
     }
 
     [Test]
-    public void Run_throws_operation_canceled_and_kills_the_process_when_cancelled()
+    public async Task Run_throws_operation_canceled_and_kills_the_process_when_cancelled()
     {
         var repository = NewRepositoryWithSlowHook();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
 
         var stopwatch = Stopwatch.StartNew();
-        Assert.ThrowsAsync<OperationCanceledException>(() => RunGitAsync(
+        await Assert.ThrowsAsync<OperationCanceledException>(() => RunGitAsync(
             repository,
             TimeSpan.FromMinutes(5),
             ["commit", "--allow-empty", "-m", "cancelled"],
