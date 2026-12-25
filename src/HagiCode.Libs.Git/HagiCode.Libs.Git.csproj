@@ -20,6 +20,5 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HagiCode.Libs.Core\HagiCode.Libs.Core.csproj" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 </Project>

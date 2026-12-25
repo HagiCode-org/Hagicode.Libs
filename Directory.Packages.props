@@ -9,11 +9,9 @@
     <PackageVersion Include="Microsoft.Copilot.SDK" Version="2.0.16" />
     <PackageVersion Include="Handlebars.Net" Version="2.5.0" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Options" Version="11.0.1" />
     <PackageVersion Include="StreamJsonRpc" Version="2.26.154" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Moq" Version="4.21.0" />

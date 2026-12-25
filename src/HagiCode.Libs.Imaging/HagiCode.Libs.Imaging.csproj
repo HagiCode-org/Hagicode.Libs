@@ -38,7 +38,6 @@
 
   <ItemGroup>
     <!-- Managed binding. Dependency of the package. -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="NetVips" />
     <!-- Per-RID native libvips (one shared library each). PrivateAssets keeps them out of the nuspec dependency list;
          their files are packed under runtimes/<rid>/native instead (task 4.1). -->
