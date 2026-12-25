@@ -74,6 +74,28 @@ public sealed class ClaudeTurnDeliveryTests
         Describe(delivery.Accept(Message("user", new { isReplay = true }), false)).ShouldBe(["system", "assistant"]);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Accept_swallows_a_task_notification_replay(bool hostPromptAwaitingStart)
+    {
+        var delivery = new ClaudeTurnDelivery();
+
+        delivery.Accept(NotificationReplay(), hostPromptAwaitingStart).ShouldBeEmpty();
+        delivery.Drain().ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Accept_drops_an_injected_turn_that_only_replays_a_task_notification()
+    {
+        var delivery = new ClaudeTurnDelivery();
+
+        delivery.Accept(Message("system", new { subtype = "init" }), true).ShouldBeEmpty();
+        delivery.Accept(NotificationReplay(), true).ShouldBeEmpty();
+        delivery.Accept(Message("result", new { result = "" }), true).ShouldBeEmpty();
+
+        delivery.Drain().ShouldBeEmpty();
+    }
+
     [Test]
     public void Drain_returns_a_turn_that_was_still_open_when_the_run_ended()
     {
@@ -89,6 +111,18 @@ public sealed class ClaudeTurnDeliveryTests
     private static CliMessage Message(string type, object payload)
     {
         return new CliMessage(type, JsonSerializer.SerializeToElement(payload));
+    }
+
+    private static CliMessage NotificationReplay()
+    {
+        return Message(
+            "user",
+            new
+            {
+                isReplay = true,
+                origin = new { kind = "task-notification" },
+                message = new { role = "user", content = "<task-notification>\n<task-id>t1</task-id>\n</task-notification>" }
+            });
     }
 
     private static string[] Describe(IEnumerable<CliMessage> messages)

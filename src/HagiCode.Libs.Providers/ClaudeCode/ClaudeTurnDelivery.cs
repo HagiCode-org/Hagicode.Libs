@@ -4,14 +4,19 @@ using HagiCode.Libs.Core.Transport;
 namespace HagiCode.Libs.Providers.ClaudeCode;
 
 /// <summary>
-/// Decides which messages reach the caller while a prompt written to the CLI has not started its own turn.
+/// Decides which messages of the CLI reach the caller.
 /// </summary>
 /// <remarks>
+/// The CLI's replay of a task notification is never delivered. It is text the CLI wrote for the agent, but it arrives as a
+/// <c>user</c> message, so a caller would show it as something the user typed. The task's status reaches the caller through
+/// the <c>task_notification</c> system message.
+/// <para>
 /// On resume the CLI runs an injected turn for a stopped background-task notification before the host prompt's turn.
 /// That turn is a <c>system/init</c> followed by an empty <c>result</c> with no conversation, so it is dropped instead of
 /// being shown as an answer. Turns are held until the prompt's replay shows whether they are the prompt's own. A held
 /// turn that produces output or an error is released, and so is a held turn still open when the stream ends, so a CLI
 /// that never replays the prompt still shows what it wrote.
+/// </para>
 /// </remarks>
 internal sealed class ClaudeTurnDelivery
 {
@@ -30,7 +35,7 @@ internal sealed class ClaudeTurnDelivery
     /// </param>
     public IReadOnlyList<CliMessage> Accept(CliMessage message, bool hostPromptAwaitingStart, bool steerEcho = false)
     {
-        if (steerEcho)
+        if (steerEcho || ClaudeStreamCompletionTracker.IsTaskNotificationReplay(message))
         {
             return [];
         }

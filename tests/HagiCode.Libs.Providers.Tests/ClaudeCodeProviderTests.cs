@@ -1647,6 +1647,8 @@ public sealed partial class ClaudeCodeProviderTests
 
         messages.Count(static message => message.Type == "result").ShouldBe(1);
         messages.Any(static message => message.Content.TryGetProperty("marker", out _)).ShouldBeFalse();
+        // The replay is the CLI's own text for the agent, not something the user wrote, so the caller never sees it.
+        messages.Any(ClaudeStreamCompletionTracker.IsTaskNotificationReplay).ShouldBeFalse();
     }
 
     [Test]
