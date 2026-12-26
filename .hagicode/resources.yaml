@@ -1,0 +1,8 @@
+# Shared resources of this repository (`hagi agent resource`).
+version: 1
+resources:
+  # A hagicode-core build also writes bin/obj here. Both repositories define this name with project scope,
+  # so their builds and tests take turns: `hagi agent resource run dotnet-build -- <command>`.
+  dotnet-build:
+    type: exclusive
+    scope: project
