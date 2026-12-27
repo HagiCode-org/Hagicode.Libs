@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using HagiCode.Libs.Core.Discovery;
 using HagiCode.Libs.Providers.Codex;
 using HagiCode.Libs.Providers.Codex.AppServer;
@@ -23,6 +24,8 @@ public sealed class CodexAppServerProviderTests
               printf '{"id":%s,"result":{"userAgent":"fake-app-server"}}\n' "$id" ;;
             *'"method":"experimentalFeature/list"'*)
               printf '{"id":%s,"result":{"data":[{"name":"default_mode_request_user_input"}],"nextCursor":null}}\n' "$id" ;;
+            *'"method":"skills/extraRoots/set"'*)
+              printf '{"id":%s,"result":{}}\n' "$id" ;;
             *'"method":"thread/start"'*)
               printf '{"id":%s,"result":{"thread":{"id":"thread-fake"}}}\n' "$id" ;;
             *'"method":"turn/start"'*)
@@ -108,6 +111,108 @@ public sealed class CodexAppServerProviderTests
             session.SupportsSteering.ShouldBeFalse();
             (await steering.SteerAsync("unsupported", "queue this")).ShouldBe(CodexSteerResult.NotSteerable);
             File.Exists(marker).ShouldBeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Skill_roots_select_app_server_and_are_added_before_the_thread_starts()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = CreateDirectory();
+        try
+        {
+            var protocolLog = Path.Combine(directory, "app-server-requests.jsonl");
+            var executable = WriteScript(directory, "0.163.0", FakeAppServerBody, protocolLog);
+            var provider = new CodexProvider(new CliExecutableResolver(), logger: NullLogger<CodexProvider>.Instance);
+            var skillRoot = Path.Combine(directory, "skills");
+
+            await using var session = await provider.CreateSessionAsync(new CodexSessionOptions
+            {
+                ExecutablePath = executable,
+                SkillRoots = [skillRoot, " ", skillRoot],
+                ThreadOptions = new ManagedCode.CodexSharpSDK.Client.ThreadOptions { WorkingDirectory = directory }
+            });
+            var streamed = await session.Thread.RunStreamedAsync("hello");
+            await foreach (var _ in streamed.Events)
+            {
+            }
+
+            var requests = File.ReadAllLines(protocolLog).ToList();
+            var setRoots = requests.FindIndex(line => line.Contains("\"method\":\"skills/extraRoots/set\"", StringComparison.Ordinal));
+            var threadStart = requests.FindIndex(line => line.Contains("\"method\":\"thread/start\"", StringComparison.Ordinal));
+            setRoots.ShouldBeInRange(0, threadStart - 1);
+            JsonNode.Parse(requests[setRoots])!["params"]!["extraRoots"]!.AsArray()
+                .Select(root => root!.GetValue<string>())
+                .ShouldBe([skillRoot]);
+            JsonNode.Parse(requests[threadStart])!["params"]!["config"]!["features"]!["omit_skill_descriptions"]!
+                .GetValue<bool>().ShouldBeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Refused_skill_roots_do_not_stop_the_run()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = CreateDirectory();
+        try
+        {
+            var refusing = FakeAppServerBody.Replace(
+                "'{\"id\":%s,\"result\":{}}\\n'",
+                "'{\"id\":%s,\"error\":{\"code\":-32601,\"message\":\"unknown method\"}}\\n'",
+                StringComparison.Ordinal);
+            refusing.ShouldNotBe(FakeAppServerBody);
+            var executable = WriteScript(directory, "0.163.0", refusing);
+            var provider = new CodexProvider(new CliExecutableResolver(), logger: NullLogger<CodexProvider>.Instance);
+
+            await using var session = await provider.CreateSessionAsync(new CodexSessionOptions
+            {
+                ExecutablePath = executable,
+                SkillRoots = [directory],
+                ThreadOptions = new ManagedCode.CodexSharpSDK.Client.ThreadOptions { WorkingDirectory = directory }
+            });
+
+            (await session.Thread.RunAsync("hello")).FinalResponse.ShouldBe("fake-answer");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Relative_skill_roots_are_refused()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = CreateDirectory();
+        try
+        {
+            var provider = new CodexProvider(new CliExecutableResolver(), logger: NullLogger<CodexProvider>.Instance);
+
+            await Should.ThrowAsync<ArgumentException>(() => provider.CreateSessionAsync(new CodexSessionOptions
+            {
+                ExecutablePath = WriteScript(directory, "0.163.0", FakeAppServerBody),
+                SkillRoots = ["skills"]
+            }));
         }
         finally
         {

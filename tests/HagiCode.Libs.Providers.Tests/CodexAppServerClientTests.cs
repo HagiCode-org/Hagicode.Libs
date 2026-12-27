@@ -529,6 +529,45 @@ public sealed class CodexAppServerClientTests
     }
 
     [Test]
+    public async Task An_image_steer_sends_the_text_item_and_a_data_url_image_item_like_turn_start()
+    {
+        using var cts = Deadline();
+        var server = new CodexAppServerScriptedServer();
+        await using var client = new CodexAppServerClient(server.ClientReader, server.ClientWriter, null, Timeout.InfiniteTimeSpan);
+        client.Start();
+        await Handshake(server, client, cts.Token);
+
+        var steering = new CodexRunSteering();
+        steering.Attach((steerId, text, images, token) =>
+            client.TrySteerAsync(steerId, ThreadId, text, TimeSpan.FromSeconds(5), steering, token, images));
+
+        var eventsTask = StartTurn(client, server, cts.Token, "start");
+        await server.AnswerAsync("turn/start", TurnStartedResult(), cts.Token);
+        server.Notify("turn/started", new JsonObject
+        {
+            ["threadId"] = ThreadId,
+            ["turn"] = new JsonObject { ["id"] = TurnId, ["status"] = "inProgress", ["items"] = new JsonArray() }
+        });
+
+        var send = steering.SteerAsync("steer-image", "look", [new CodexImageAttachment("image/png", new byte[] { 1, 2, 3 })], cts.Token);
+        var request = await server.ExpectRequestAsync("turn/steer", cts.Token);
+        var input = request["params"]!["input"]!.AsArray();
+        input.Count.ShouldBe(2);
+        input[0]!["text"]!.GetValue<string>().ShouldBe("look");
+        input[1]!["type"]!.GetValue<string>().ShouldBe("image");
+        input[1]!["url"]!.GetValue<string>().ShouldBe("data:image/png;base64,AQID");
+        server.Send(new JsonObject
+        {
+            ["id"] = request["id"]!.DeepClone(),
+            ["result"] = new JsonObject { ["turnId"] = TurnId }
+        });
+        (await send).ShouldBe(CodexSteerResult.Sent);
+
+        server.Notify("turn/completed", TurnCompleted("completed"));
+        await eventsTask;
+    }
+
+    [Test]
     public async Task Equal_text_steers_and_duplicate_acknowledgements_keep_the_prompt_and_outcomes_correlated()
     {
         using var cts = Deadline();

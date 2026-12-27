@@ -63,7 +63,8 @@ internal sealed class CodexAppServerSession : IAsyncDisposable
 
     /// <summary>
     /// Starts the app-server and runs the handshake. When a user-input handler is present, it also confirms the user-input
-    /// feature. Throws when any required step fails, and releases the process in that case.
+    /// feature. Throws when any required step fails, and releases the process in that case. Adding
+    /// <paramref name="skillRoots"/> is not a required step: when the CLI refuses them, the run goes on without those skills.
     /// </summary>
     public static async Task<CodexAppServerSession> OpenAsync(
         string executablePath,
@@ -75,7 +76,8 @@ internal sealed class CodexAppServerSession : IAsyncDisposable
         CancellationToken cancellationToken,
         ICliResourceLimitProvider? resourceLimitProvider = null,
         CliProcessManager? processManager = null,
-        string? ownerSessionId = null)
+        string? ownerSessionId = null,
+        IReadOnlyList<string>? skillRoots = null)
     {
         var effectiveLogger = logger ?? NullLogger.Instance;
 
@@ -99,6 +101,22 @@ internal sealed class CodexAppServerSession : IAsyncDisposable
                 {
                     throw new NotSupportedException(
                         $"codex app-server does not list the '{CodexAppServerClient.UserInputFeatureName}' feature, so user-input requests are unavailable.");
+                }
+            }
+
+            if (skillRoots is { Count: > 0 })
+            {
+                // Sent before any thread starts or resumes, so the thread's skill list holds these skills.
+                try
+                {
+                    await client.SetSkillExtraRootsAsync(skillRoots, handshakeCts.Token).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    effectiveLogger.LogWarning(
+                        exception,
+                        "codex app-server did not accept {SkillRootCount} skill root(s), so this run does not load their skills.",
+                        skillRoots.Count);
                 }
             }
 
@@ -243,12 +261,12 @@ internal sealed class CodexAppServerSession : IAsyncDisposable
 
         _steerDeliveryTimeout = deliveryTimeout;
         _steering = steering;
-        steering.Attach((steerId, text, cancellationToken) =>
+        steering.Attach((steerId, text, images, cancellationToken) =>
         {
             var threadId = Volatile.Read(ref _loadedThreadId);
             return threadId is null
                 ? Task.FromResult(CodexSteerResult.NotSteerable)
-                : _client.TrySteerAsync(steerId, threadId, text, _steerDeliveryTimeout, steering, cancellationToken);
+                : _client.TrySteerAsync(steerId, threadId, text, _steerDeliveryTimeout, steering, cancellationToken, images);
         });
     }
 

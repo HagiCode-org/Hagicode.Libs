@@ -87,7 +87,8 @@ public sealed class CodexProvider : ICodexProvider
         });
 
         var userInputHandler = options.InteractiveUserInput ? options.UserInputHandler : null;
-        if (userInputHandler is not null || options.Steering is not null)
+        var skillRoots = NormalizeSkillRoots(options.SkillRoots);
+        if (userInputHandler is not null || options.Steering is not null || skillRoots.Count > 0)
         {
             if (userInputHandler is not null)
             {
@@ -104,8 +105,16 @@ public sealed class CodexProvider : ICodexProvider
                     sdkOptions,
                     options,
                     userInputHandler,
+                    skillRoots,
                     cancellationToken)
                 .ConfigureAwait(false);
+            if (appServer is null && skillRoots.Count > 0)
+            {
+                _logger.LogWarning(
+                    "The Codex run uses the exec transport, so the skills of {SkillRootCount} skill root(s) are not loaded.",
+                    skillRoots.Count);
+            }
+
             if (appServer is not null)
             {
                 if (options.Steering is { } steering)
@@ -114,7 +123,8 @@ public sealed class CodexProvider : ICodexProvider
                 }
 
                 var appServerThreadId = string.IsNullOrWhiteSpace(options.ThreadId) ? null : options.ThreadId.Trim();
-                var appServerThread = client.CreateAppServerThread(appServer, appServerThreadId, options.ThreadOptions);
+                var appServerThreadOptions = skillRoots.Count > 0 ? ShowSkillDescriptions(options.ThreadOptions) : options.ThreadOptions;
+                var appServerThread = client.CreateAppServerThread(appServer, appServerThreadId, appServerThreadOptions);
                 return new CodexSessionHandle(client, appServerThread, appServer);
             }
         }
@@ -127,8 +137,8 @@ public sealed class CodexProvider : ICodexProvider
     }
 
     /// <summary>
-    /// Opens the interactive transport for requested questions or steering, or returns <see langword="null"/> so the run uses
-    /// the exec transport without those interactive features. The transport is refused below
+    /// Opens the interactive transport for requested questions, steering or skill roots, or returns <see langword="null"/> so the
+    /// run uses the exec transport without those features. The transport is refused below
     /// <see cref="CodexAppServerSession.MinimumCliVersion"/>, when the version cannot be read, or when the handshake fails. The
     /// user-input feature is checked only when an agent question handler is enabled; native steering does not require that feature.
     /// </summary>
@@ -137,6 +147,7 @@ public sealed class CodexProvider : ICodexProvider
         CodexOptions sdkOptions,
         CodexSessionOptions options,
         CodexUserInputHandler? userInputHandler,
+        IReadOnlyList<string> skillRoots,
         CancellationToken cancellationToken)
     {
         string? installedVersion;
@@ -175,7 +186,8 @@ public sealed class CodexProvider : ICodexProvider
                     cancellationToken,
                     _resourceLimitProvider,
                     sdkOptions.ProcessManager,
-                    sdkOptions.OwnerSessionId)
+                    sdkOptions.OwnerSessionId,
+                    skillRoots)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -185,6 +197,29 @@ public sealed class CodexProvider : ICodexProvider
                 "The Codex app-server did not start for an interactive run; interactive Codex features are unavailable for this run.");
             return null;
         }
+    }
+
+    private static IReadOnlyList<string> NormalizeSkillRoots(IReadOnlyList<string> skillRoots)
+    {
+        ArgumentNullException.ThrowIfNull(skillRoots);
+        var normalized = skillRoots
+            .Where(static root => !string.IsNullOrWhiteSpace(root))
+            .Select(static root => root.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var relative = normalized.FirstOrDefault(static root => !Path.IsPathFullyQualified(root));
+        return relative is null
+            ? normalized
+            : throw new ArgumentException($"Codex skill roots must be absolute paths, but got '{relative}'.", nameof(skillRoots));
+    }
+
+    // Codex lists skills by name only unless this feature is off, and a model cannot choose some skills by name alone.
+    private static ThreadOptions ShowSkillDescriptions(ThreadOptions threadOptions)
+    {
+        const string omitDescriptionsFeature = "omit_skill_descriptions";
+        return threadOptions.EnabledFeatures?.Contains(omitDescriptionsFeature, StringComparer.Ordinal) == true
+            ? threadOptions
+            : threadOptions with { DisabledFeatures = [.. threadOptions.DisabledFeatures ?? [], omitDescriptionsFeature] };
     }
 
     private static void ValidateQuestionTimeout(TimeSpan questionTimeout)

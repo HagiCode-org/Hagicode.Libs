@@ -44,6 +44,7 @@ public sealed class CodexRunSteering
 {
     private readonly object _gate = new();
     private Func<string, string, CancellationToken, Task<CodexSteerResult>>? _sink;
+    private Func<string, string, IReadOnlyList<CodexImageAttachment>, CancellationToken, Task<CodexSteerResult>>? _imageSink;
 
     /// <summary>Raised once for every accepted steer when its acknowledgement or another terminal outcome is resolved.</summary>
     public event EventHandler<CodexSteerOutcomeEventArgs>? OutcomeObserved;
@@ -58,11 +59,49 @@ public sealed class CodexRunSteering
         lock (_gate)
         {
             sink = _sink;
+            if (sink is null && _imageSink is { } imageSink)
+            {
+                sink = (id, message, token) => imageSink(id, message, [], token);
+            }
         }
 
         return sink is null
             ? Task.FromResult(CodexSteerResult.NotSteerable)
             : sink(steerId, text, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the running execution to take a follow-up message with images. The images are delivered by the same rule as the
+    /// images of the execution's first prompt. With an empty list this is the text-only steer.
+    /// </summary>
+    /// <param name="steerId">A caller-chosen id that is unique among the steers of this execution.</param>
+    /// <param name="text">The text of the follow-up message.</param>
+    /// <param name="images">The images of the follow-up message, in order.</param>
+    /// <param name="cancellationToken">Cancels the send.</param>
+    /// <returns>
+    /// The same results as the text-only overload. It also answers <see cref="CodexSteerResult.NotSteerable" />, writing nothing, when
+    /// an image cannot be sent or the execution cannot take images with a steer, so an image is never dropped silently.
+    /// </returns>
+    public Task<CodexSteerResult> SteerAsync(string steerId, string text, IReadOnlyList<CodexImageAttachment> images, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0)
+        {
+            return SteerAsync(steerId, text, cancellationToken);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(steerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        Func<string, string, IReadOnlyList<CodexImageAttachment>, CancellationToken, Task<CodexSteerResult>>? sink;
+        lock (_gate)
+        {
+            sink = _imageSink;
+        }
+
+        return sink is null || !images.All(static image => image is not null && CodexImageAttachment.IsSupportedMediaType(image.MediaType) && !image.Data.IsEmpty)
+            ? Task.FromResult(CodexSteerResult.NotSteerable)
+            : sink(steerId, text, images, cancellationToken);
     }
 
     internal void Attach(Func<string, string, CancellationToken, Task<CodexSteerResult>> sink)
@@ -71,6 +110,18 @@ public sealed class CodexRunSteering
         lock (_gate)
         {
             _sink = sink;
+            _imageSink = null;
+        }
+    }
+
+    /// <summary>Connects the handle to an execution that can also send images with a steer.</summary>
+    internal void Attach(Func<string, string, IReadOnlyList<CodexImageAttachment>, CancellationToken, Task<CodexSteerResult>> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        lock (_gate)
+        {
+            _imageSink = sink;
+            _sink = null;
         }
     }
 
@@ -79,6 +130,7 @@ public sealed class CodexRunSteering
         lock (_gate)
         {
             _sink = null;
+            _imageSink = null;
         }
     }
 

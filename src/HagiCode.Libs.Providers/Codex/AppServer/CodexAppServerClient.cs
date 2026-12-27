@@ -131,6 +131,22 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     }
 
     /// <summary>
+    /// Replaces the extra skill roots of this app-server process with <c>skills/extraRoots/set</c>. Nothing is written to the
+    /// CLI's configuration, so the roots end with the process.
+    /// </summary>
+    public Task SetSkillExtraRootsAsync(IReadOnlyList<string> skillRoots, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(skillRoots);
+        var roots = new JsonArray();
+        foreach (var root in skillRoots)
+        {
+            roots.Add((JsonNode)root);
+        }
+
+        return RequestAsync("skills/extraRoots/set", new JsonObject { ["extraRoots"] = roots }, cancellationToken);
+    }
+
+    /// <summary>
     /// Reads the signed-in account with <c>account/read</c>, without refreshing its token.
     /// </summary>
     /// <returns>The reply, <c>{"account": {"type", "planType"} | null, ...}</c>.</returns>
@@ -292,6 +308,7 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     /// <param name="deliveryTimeout">A positive finite deadline for the acknowledgement.</param>
     /// <param name="steering">The execution channel that receives the correlated outcome.</param>
     /// <param name="cancellationToken">Cancels the request write if delivery has not completed.</param>
+    /// <param name="images">The images of the follow-up, sent after the text item. Omitted for a text-only steer.</param>
     /// <returns><see cref="CodexSteerResult.Sent"/> when the request was written; confirmation is reported later as an outcome.</returns>
     public async Task<CodexSteerResult> TrySteerAsync(
         string steerId,
@@ -299,7 +316,8 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
         string text,
         TimeSpan deliveryTimeout,
         CodexRunSteering steering,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<CodexImageAttachment>? images = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(steerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
@@ -342,15 +360,8 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
             }
         }
 
-        var input = new JsonArray
-        {
-            new JsonObject
-            {
-                ["type"] = "text",
-                ["text"] = text,
-                ["text_elements"] = new JsonArray()
-            }
-        };
+        // The same input items as turn/start: the text item first, then one data URL image item per attachment.
+        var input = CodexAppServerSession.BuildTurnInput(text, images ?? []);
         var parameters = new JsonObject
         {
             ["threadId"] = threadId,

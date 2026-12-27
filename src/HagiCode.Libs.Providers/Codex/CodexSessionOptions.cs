@@ -52,6 +52,18 @@ public sealed record CodexSessionOptions
     public ThreadOptions ThreadOptions { get; init; } = new();
 
     /// <summary>
+    /// Gets or sets the absolute directories whose skills this run loads in addition to the ones Codex finds itself. A directory
+    /// is either one skill folder or holds skill folders; a plugin manifest in it prefixes the skill names with the plugin name.
+    /// </summary>
+    /// <remarks>
+    /// A non-empty list selects the interactive transport (<c>codex app-server</c>), the only one that adds skill roots to a
+    /// single process; the CLI's configuration is not written. The run also shows the model the skill descriptions, which Codex
+    /// omits by default, unless <see cref="ThreadOptions.EnabledFeatures"/> asks for <c>omit_skill_descriptions</c>. When the
+    /// interactive transport is unavailable, the run uses exec and loads none of these skills.
+    /// </remarks>
+    public IReadOnlyList<string> SkillRoots { get; init; } = [];
+
+    /// <summary>
     /// Gets or sets the handler that answers the questions the agent asks during the run. Setting it does not by itself
     /// change the transport; <see cref="InteractiveUserInput"/> does.
     /// </summary>
