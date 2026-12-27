@@ -46,8 +46,8 @@ public sealed class CopilotSteerOutcomeEventArgs(string steerId, CopilotSteerOut
 /// the execution is iterated and detaches it when iteration ends. While it is detached, <see cref="SteerAsync" /> returns
 /// <see cref="CopilotSteerResult.NotSteerable" /> and sends nothing.
 /// <para>
-/// A steer is sent with the immediate delivery mode and carries text only: no attachment, and no abort or second turn. The
-/// session takes it in at a model-call boundary, typically after a tool result. For a text-only reply it is processed after
+/// A steer is sent with the immediate delivery mode, with its images as inline blob attachments, and with no abort or second
+/// turn. The session takes it in at a model-call boundary, typically after a tool result. For a text-only reply it is processed after
 /// that reply, still inside the same run. The session's <c>user.message</c> event with the same text confirms consumption, and
 /// steers with identical text are matched to those events in submission order. A steer that is still unconfirmed when the turn
 /// ends, the execution is cancelled or fails, or <see cref="CopilotOptions.SteerDeliveryTimeout" /> passes is reported as
@@ -61,6 +61,7 @@ public sealed class CopilotRunSteering
 {
     private readonly object _gate = new();
     private Func<string, string, CancellationToken, Task<CopilotSteerResult>>? _sink;
+    private Func<string, string, IReadOnlyList<CopilotImageAttachment>, CancellationToken, Task<CopilotSteerResult>>? _imageSink;
 
     /// <summary>
     /// Raised once for every accepted steer, with its outcome.
@@ -71,7 +72,7 @@ public sealed class CopilotRunSteering
     /// Asks the running execution to take a follow-up message into its active turn.
     /// </summary>
     /// <param name="steerId">A caller-chosen id that is unique among the steers of this execution.</param>
-    /// <param name="text">The text of the follow-up message. It is sent as text only.</param>
+    /// <param name="text">The text of the follow-up message.</param>
     /// <param name="cancellationToken">Cancels the send. A steer that the session already accepted is not withdrawn.</param>
     /// <returns>
     /// <see cref="CopilotSteerResult.Sent" /> when the session accepted the message during the running turn;
@@ -87,11 +88,49 @@ public sealed class CopilotRunSteering
         lock (_gate)
         {
             sink = _sink;
+            if (sink is null && _imageSink is { } imageSink)
+            {
+                sink = (id, message, token) => imageSink(id, message, [], token);
+            }
         }
 
         return sink is null
             ? Task.FromResult(CopilotSteerResult.NotSteerable)
             : sink(steerId, text, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the running execution to take a follow-up message with images. The images are delivered by the same rule as the
+    /// images of the execution's first prompt. With an empty list this is the text-only steer.
+    /// </summary>
+    /// <param name="steerId">A caller-chosen id that is unique among the steers of this execution.</param>
+    /// <param name="text">The text of the follow-up message.</param>
+    /// <param name="images">The images of the follow-up message, in order.</param>
+    /// <param name="cancellationToken">Cancels the send.</param>
+    /// <returns>
+    /// The same results as the text-only overload. It also answers <see cref="CopilotSteerResult.NotSteerable" />, writing nothing, when
+    /// an image cannot be sent or the execution cannot take images with a steer, so an image is never dropped silently.
+    /// </returns>
+    public Task<CopilotSteerResult> SteerAsync(string steerId, string text, IReadOnlyList<CopilotImageAttachment> images, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0)
+        {
+            return SteerAsync(steerId, text, cancellationToken);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(steerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        Func<string, string, IReadOnlyList<CopilotImageAttachment>, CancellationToken, Task<CopilotSteerResult>>? sink;
+        lock (_gate)
+        {
+            sink = _imageSink;
+        }
+
+        return sink is null || !images.All(static image => image is not null && !image.Data.IsEmpty && image.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
+            ? Task.FromResult(CopilotSteerResult.NotSteerable)
+            : sink(steerId, text, images, cancellationToken);
     }
 
     /// <summary>
@@ -103,6 +142,18 @@ public sealed class CopilotRunSteering
         lock (_gate)
         {
             _sink = sink;
+            _imageSink = null;
+        }
+    }
+
+    /// <summary>Connects the handle to an execution that can also send images with a steer.</summary>
+    internal void Attach(Func<string, string, IReadOnlyList<CopilotImageAttachment>, CancellationToken, Task<CopilotSteerResult>> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        lock (_gate)
+        {
+            _imageSink = sink;
+            _sink = null;
         }
     }
 
@@ -114,6 +165,7 @@ public sealed class CopilotRunSteering
         lock (_gate)
         {
             _sink = null;
+            _imageSink = null;
         }
     }
 
@@ -144,7 +196,7 @@ internal sealed class CopilotSteerTurn
 
     // Submission order. The session echoes identical texts in this order, so each echo is matched to the first entry with its text.
     private readonly List<PendingSteer> _steers = [];
-    private Func<string, CancellationToken, Task>? _sendSteer;
+    private Func<string, IReadOnlyList<CopilotImageAttachment>, CancellationToken, Task>? _sendSteer;
     private bool _running;
     private bool _closed;
 
@@ -158,9 +210,9 @@ internal sealed class CopilotSteerTurn
     /// Starts the run: marks steers acceptable and starts the turn in the same gate, so no steer reaches the session before the
     /// turn is started and none after it is closed.
     /// </summary>
-    /// <param name="sendSteer">Sends one steer text to the session, immediate and text only.</param>
+    /// <param name="sendSteer">Sends one steer text and its images to the session in the immediate mode.</param>
     /// <param name="startTurn">Starts the SendAndWait of the run and returns its task.</param>
-    public Task Start(Func<string, CancellationToken, Task> sendSteer, Func<Task> startTurn)
+    public Task Start(Func<string, IReadOnlyList<CopilotImageAttachment>, CancellationToken, Task> sendSteer, Func<Task> startTurn)
     {
         ArgumentNullException.ThrowIfNull(sendSteer);
         ArgumentNullException.ThrowIfNull(startTurn);
@@ -184,7 +236,11 @@ internal sealed class CopilotSteerTurn
     /// <summary>
     /// Accepts or refuses one steer. Attached to <see cref="CopilotRunSteering" /> by the provider.
     /// </summary>
-    public Task<CopilotSteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken)
+    public Task<CopilotSteerResult> SteerAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<CopilotImageAttachment> images,
+        CancellationToken cancellationToken)
     {
         PendingSteer steer;
         Task sendTask;
@@ -200,7 +256,7 @@ internal sealed class CopilotSteerTurn
             try
             {
                 // Initiated under the gate, so Close (which takes the same gate) orders against this send.
-                sendTask = _sendSteer(text, cancellationToken);
+                sendTask = _sendSteer(text, images, cancellationToken);
             }
             catch (Exception)
             {

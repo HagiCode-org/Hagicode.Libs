@@ -660,8 +660,8 @@ public class ClaudeCodeProvider : ICliProvider<ClaudeCodeOptions>
         // snapshot waits for the next delivery; only the newest snapshot matters because each one is complete.
         AgentWorkSnapshot? pendingSnapshot = null;
 
-        steering?.Attach((steerId, text, steerCancellation) =>
-            SendSteerAsync(completionTracker, writer, options, steerId, text, steerCancellation));
+        steering?.Attach((steerId, text, images, steerCancellation) =>
+            SendSteerAsync(completionTracker, writer, options, steerId, text, images, steerCancellation));
 
         // try/finally is allowed around a yield, unlike catch. Whichever way the run ends, the questions that still wait are
         // released, and a deny that a cancellation started is given a moment to reach the CLI before the transport goes.
@@ -797,6 +797,7 @@ public class ClaudeCodeProvider : ICliProvider<ClaudeCodeOptions>
         ClaudeCodeOptions options,
         string steerId,
         string text,
+        IReadOnlyList<ClaudeImageAttachment> images,
         CancellationToken cancellationToken)
     {
         if (!completionTracker.TryRegisterSteer(steerId, text))
@@ -806,7 +807,7 @@ public class ClaudeCodeProvider : ICliProvider<ClaudeCodeOptions>
 
         try
         {
-            await writer.SendAsync(CreateSteerMessage(steerId, text, options), cancellationToken).ConfigureAwait(false);
+            await writer.SendAsync(CreateSteerMessage(steerId, text, options, images), cancellationToken).ConfigureAwait(false);
             return ClaudeSteerResult.Sent;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -976,17 +977,24 @@ public class ClaudeCodeProvider : ICliProvider<ClaudeCodeOptions>
 
     /// <summary>
     /// Builds a follow-up user message for a running execution. Its <c>uuid</c> is the steer id, which is how the CLI's echo
-    /// is matched, and its priority is <c>next</c>, so the CLI injects it at the next tool boundary. Text only.
+    /// is matched, and its priority is <c>next</c>, so the CLI injects it at the next tool boundary. Without images the
+    /// content is the plain text; with images it is the same content block array as a prompt with images.
     /// </summary>
-    internal static CliMessage CreateSteerMessage(string steerId, string text, ClaudeCodeOptions options)
+    internal static CliMessage CreateSteerMessage(
+        string steerId,
+        string text,
+        ClaudeCodeOptions options,
+        IReadOnlyList<ClaudeImageAttachment>? images = null)
     {
+        object content = images is { Count: > 0 } ? CreateContentBlocks(text, images) : text;
+
         var payload = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
         {
             ["type"] = "user",
             ["message"] = new Dictionary<string, object?>
             {
                 ["role"] = "user",
-                ["content"] = text
+                ["content"] = content
             },
             ["session_id"] = options.SessionId,
             ["uuid"] = steerId,

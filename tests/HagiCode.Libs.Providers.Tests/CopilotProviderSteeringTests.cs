@@ -257,7 +257,7 @@ public sealed class CopilotProviderSteeringTests
     }
 
     [Test]
-    public async Task Steer_carries_no_attachments_and_the_original_images_are_not_sent_again()
+    public async Task A_text_steer_carries_no_attachments_and_the_original_images_are_not_sent_again()
     {
         using var harness = new SteerHarness();
         var run = harness.Stream(new CopilotOptions
@@ -273,9 +273,30 @@ public sealed class CopilotProviderSteeringTests
         session.EndTurn();
         await run.WaitAsync(Limit);
 
-        // The run's one send carries the image, and the steer is text only.
+        // The run's one send carries the image, and the text steer does not repeat it.
         session.TurnMessages.ShouldHaveSingleItem().Attachments.ShouldNotBeNull().Count.ShouldBe(1);
         session.SteerMessages.ShouldHaveSingleItem().Attachments.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_steer_with_images_sends_them_as_blob_attachments_in_the_immediate_mode()
+    {
+        using var harness = new SteerHarness();
+        var run = harness.Stream(new CopilotOptions());
+        var session = await harness.TurnStartedAsync();
+
+        (await harness.Steering.SteerAsync("s1", "look", [new CopilotImageAttachment("image/png", PngBytes, "a.png")], CancellationToken.None))
+            .ShouldBe(CopilotSteerResult.Sent);
+        session.EmitUserMessage("look");
+        await harness.Outcomes.WaitForCountAsync(1);
+        harness.Outcomes.Snapshot().ShouldBe([("s1", CopilotSteerOutcome.Consumed)]);
+
+        session.EndTurn();
+        await run.WaitAsync(Limit);
+
+        var sent = session.SteerMessages.ShouldHaveSingleItem();
+        sent.Mode.ShouldBe("immediate");
+        sent.Attachments.ShouldNotBeNull().Count.ShouldBe(1);
     }
 
     [Test]

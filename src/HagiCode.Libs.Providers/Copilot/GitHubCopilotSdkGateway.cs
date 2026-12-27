@@ -963,17 +963,19 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
         };
     }
 
-    // A steer is text only, sent with the immediate mode into the running turn: no attachment, no abort, and no second turn.
-    private static MessageOptions BuildSteerMessageOptions(string text)
+    // A steer is sent with the immediate mode into the running turn: no abort and no second turn. Without images it carries
+    // no attachment field.
+    private static MessageOptions BuildSteerMessageOptions(string text, IReadOnlyList<CopilotImageAttachment> images)
     {
         return new MessageOptions
         {
             Prompt = text,
-            Mode = "immediate"
+            Mode = "immediate",
+            Attachments = BuildAttachments(images)
         };
     }
 
-    // Images travel only on the one send of a run, as inline blobs. The base64 string exists only for this call.
+    // Images travel on the send that carries them, as inline blobs. The base64 string exists only for this call.
     private static List<Attachment>? BuildAttachments(IReadOnlyList<CopilotImageAttachment>? images)
     {
         if (images is null or { Count: 0 })
@@ -1096,7 +1098,7 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 // the terminal event. Without steering the turn starts exactly as before.
                 var sendTask = request.Steering is { } steering
                     ? steering.Start(
-                        (text, steerCancellation) => session.SendAsync(BuildSteerMessageOptions(text), steerCancellation),
+                        (text, images, steerCancellation) => session.SendAsync(BuildSteerMessageOptions(text, images), steerCancellation),
                         startTurn)
                     : startTurn();
 

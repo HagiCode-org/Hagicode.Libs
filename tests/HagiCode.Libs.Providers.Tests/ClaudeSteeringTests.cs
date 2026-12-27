@@ -419,6 +419,53 @@ public sealed class ClaudeSteeringTests
         wire.Content.GetProperty("message").GetProperty("content").GetString().ShouldBe(captured.SteerText);
     }
 
+    [Test]
+    public void A_steer_message_with_images_carries_the_text_block_and_base64_image_blocks()
+    {
+        var wire = ClaudeCodeProvider.CreateSteerMessage(
+            "s1",
+            "look",
+            new ClaudeCodeOptions(),
+            [new ClaudeImageAttachment("image/png", new byte[] { 1, 2, 3 })]);
+
+        var content = wire.Content.GetProperty("message").GetProperty("content");
+        content.GetArrayLength().ShouldBe(2);
+        content[0].GetProperty("text").GetString().ShouldBe("look");
+        content[1].GetProperty("type").GetString().ShouldBe("image");
+        content[1].GetProperty("source").GetProperty("media_type").GetString().ShouldBe("image/png");
+        content[1].GetProperty("source").GetProperty("data").GetString().ShouldBe("AQID");
+        wire.Content.GetProperty("priority").GetString().ShouldBe("next");
+    }
+
+    [Test]
+    public async Task An_image_steer_is_written_only_by_a_sink_that_takes_images()
+    {
+        var steering = new ClaudeRunSteering();
+        var imageCounts = new List<int>();
+        IReadOnlyList<ClaudeImageAttachment> png = [new("image/png", new byte[] { 1 })];
+
+        steering.Attach((_, _, _) =>
+        {
+            imageCounts.Add(0);
+            return Task.FromResult(ClaudeSteerResult.Sent);
+        });
+        (await steering.SteerAsync("s1", "text", png, CancellationToken.None)).ShouldBe(ClaudeSteerResult.NotSteerable);
+        imageCounts.ShouldBeEmpty();
+        (await steering.SteerAsync("s2", "text", [], CancellationToken.None)).ShouldBe(ClaudeSteerResult.Sent);
+
+        steering.Attach((_, _, images, _) =>
+        {
+            imageCounts.Add(images.Count);
+            return Task.FromResult(ClaudeSteerResult.Sent);
+        });
+        (await steering.SteerAsync("s3", "text", png, CancellationToken.None)).ShouldBe(ClaudeSteerResult.Sent);
+        (await steering.SteerAsync("s4", "text")).ShouldBe(ClaudeSteerResult.Sent);
+        (await steering.SteerAsync("s5", "text", [new ClaudeImageAttachment("image/tiff", new byte[] { 1 })], CancellationToken.None))
+            .ShouldBe(ClaudeSteerResult.NotSteerable);
+
+        imageCounts.ShouldBe([0, 1, 0]);
+    }
+
     private static CliMessage Message(string type, object payload)
     {
         return new CliMessage(type, JsonSerializer.SerializeToElement(payload));
