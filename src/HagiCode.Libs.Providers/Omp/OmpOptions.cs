@@ -133,7 +133,7 @@ public sealed record OmpOptions
     /// Gets or sets the channel that steers the run: a follow-up user message sent to the same OMP process while it runs.
     /// It is <see langword="null" /> by default, and it takes effect only for a run in <c>rpc-ui</c> mode (see
     /// <see cref="UserInputHandler" /> and <see cref="Images" />); a JSON print run never attaches it, so every steer on it is
-    /// not steerable. A steer carries text only.
+    /// not steerable. A steer can carry images, which are sent on the <c>steer</c> command.
     /// </summary>
     /// <remarks>
     /// Create a new <see cref="OmpRunSteering" /> for each execution. Its outcomes arrive through

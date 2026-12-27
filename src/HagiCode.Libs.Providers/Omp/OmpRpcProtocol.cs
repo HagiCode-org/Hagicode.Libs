@@ -76,6 +76,13 @@ internal static class OmpRpcProtocol
             ["message"] = message
         };
 
+        AddImages(record, images);
+        return Serialize(record);
+    }
+
+    // The images array of the prompt and steer commands. Without images the command carries no images field at all.
+    private static void AddImages(Dictionary<string, object?> record, IReadOnlyList<OmpImageAttachment>? images)
+    {
         if (images is { Count: > 0 })
         {
             record["images"] = images.Select(static image => new Dictionary<string, object?>
@@ -85,8 +92,6 @@ internal static class OmpRpcProtocol
                 ["mimeType"] = image.MediaType
             }).ToArray();
         }
-
-        return Serialize(record);
     }
 
     public static string BuildAbort() => Serialize(new Dictionary<string, object?>
@@ -108,12 +113,17 @@ internal static class OmpRpcProtocol
     /// <summary>
     /// Writes one steer. OMP takes the message into the run after the current turn or tool call.
     /// </summary>
-    public static string BuildSteer(string requestId, string message) => Serialize(new Dictionary<string, object?>
+    public static string BuildSteer(string requestId, string message, IReadOnlyList<OmpImageAttachment>? images = null)
     {
-        ["id"] = requestId,
-        ["type"] = SteerCommand,
-        ["message"] = message
-    });
+        var record = new Dictionary<string, object?>
+        {
+            ["id"] = requestId,
+            ["type"] = SteerCommand,
+            ["message"] = message
+        };
+        AddImages(record, images);
+        return Serialize(record);
+    }
 
     /// <summary>
     /// Reads the answer to a <c>steer</c> command the provider wrote: a response to the command with a
@@ -138,8 +148,9 @@ internal static class OmpRpcProtocol
 
     /// <summary>
     /// Reads the text of a steering <c>message_start</c>: the single text block of a user message that OMP flags as
-    /// <c>steering</c>, the record it writes when it takes a steer into the run. It returns <see langword="null" /> for any
-    /// other frame, including the run's own prompt echo (not flagged) and a user message with more than one block.
+    /// <c>steering</c>, the record it writes when it takes a steer into the run. A steer with images is written as that text
+    /// block plus image blocks, which are skipped. It returns <see langword="null" /> for any other frame, including the run's
+    /// own prompt echo (not flagged) and a user message with more than one text block or any other block shape.
     /// </summary>
     /// <remarks>
     /// Only <c>message_start</c> counts. OMP repeats the same message in <c>message_end</c>, and counting that too would consume
@@ -153,14 +164,29 @@ internal static class OmpRpcProtocol
             || ReadString(message, "role") != "user"
             || ReadBoolean(message, "steering") != true
             || !message.TryGetProperty("content", out var content)
-            || content.ValueKind != JsonValueKind.Array
-            || content.GetArrayLength() != 1)
+            || content.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
 
-        var block = content[0];
-        return ReadString(block, "type") == "text" ? ReadString(block, "text") : null;
+        string? text = null;
+        foreach (var block in content.EnumerateArray())
+        {
+            var blockType = ReadString(block, "type");
+            if (blockType == "image")
+            {
+                continue;
+            }
+
+            if (blockType != "text" || text is not null)
+            {
+                return null;
+            }
+
+            text = ReadString(block, "text");
+        }
+
+        return text;
     }
 
     /// <summary>

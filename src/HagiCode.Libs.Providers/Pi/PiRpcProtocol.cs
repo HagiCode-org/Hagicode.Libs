@@ -54,6 +54,13 @@ internal static class PiRpcProtocol
             ["message"] = message
         };
 
+        AddImages(record, images);
+        return Serialize(record);
+    }
+
+    // The images array of the prompt and steer commands. Without images the command carries no images field at all.
+    private static void AddImages(Dictionary<string, object?> record, IReadOnlyList<PiImageAttachment>? images)
+    {
         if (images is { Count: > 0 })
         {
             record["images"] = images.Select(static image => new Dictionary<string, object?>
@@ -63,8 +70,6 @@ internal static class PiRpcProtocol
                 ["mimeType"] = image.MediaType
             }).ToArray();
         }
-
-        return Serialize(record);
     }
 
     public static string BuildAbort() => Serialize(new Dictionary<string, object?>
@@ -77,12 +82,17 @@ internal static class PiRpcProtocol
     /// Asks Pi to deliver a follow-up message after the current turn's tool calls. Pi answers with a <c>steer</c> response
     /// whose disposition is <c>queued</c> or <c>handled</c>, or with success false.
     /// </summary>
-    public static string BuildSteer(string requestId, string message) => Serialize(new Dictionary<string, object?>
+    public static string BuildSteer(string requestId, string message, IReadOnlyList<PiImageAttachment>? images = null)
     {
-        ["id"] = requestId,
-        ["type"] = SteerCommand,
-        ["message"] = message
-    });
+        var record = new Dictionary<string, object?>
+        {
+            ["id"] = requestId,
+            ["type"] = SteerCommand,
+            ["message"] = message
+        };
+        AddImages(record, images);
+        return Serialize(record);
+    }
 
     /// <summary>
     /// Reads the answer to a <c>steer</c> command the provider wrote: a response to the command with a

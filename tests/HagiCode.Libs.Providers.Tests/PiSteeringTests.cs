@@ -126,6 +126,15 @@ public sealed class PiSteeringTests
     }
 
     [Test]
+    public void BuildSteer_adds_the_prompt_images_array_only_when_there_are_images()
+    {
+        PiRpcProtocol.BuildSteer("hagicode-steer-1", "look", [new PiImageAttachment("image/png", [1, 2, 3])])
+            .ShouldBe("{\"id\":\"hagicode-steer-1\",\"type\":\"steer\",\"message\":\"look\",\"images\":[{\"type\":\"image\",\"data\":\"AQID\",\"mimeType\":\"image/png\"}]}");
+        PiRpcProtocol.BuildSteer("hagicode-steer-1", "look", [])
+            .ShouldBe("{\"id\":\"hagicode-steer-1\",\"type\":\"steer\",\"message\":\"look\"}");
+    }
+
+    [Test]
     public void TryReadSteerReply_accepts_the_recorded_replies()
     {
         var queued = FixtureLines("steer-tool-call").Single(static line => line.Contains("\"command\":\"steer\""));

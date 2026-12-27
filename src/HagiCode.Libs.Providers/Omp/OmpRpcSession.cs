@@ -1005,7 +1005,11 @@ internal sealed class OmpRpcSession
     /// Writes one steer through the shared writer and waits, bounded, for OMP's answer. The steer is accepted only when OMP answers
     /// success; its outcome then arrives through the steer tracker.
     /// </summary>
-    private async Task<OmpSteerResult> SteerRequestAsync(string steerId, string text, CancellationToken cancellationToken)
+    private async Task<OmpSteerResult> SteerRequestAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<OmpImageAttachment> images,
+        CancellationToken cancellationToken)
     {
         if (!_steerTracker.TryRegister(steerId, text, out var steer))
         {
@@ -1014,7 +1018,7 @@ internal sealed class OmpRpcSession
 
         try
         {
-            if (!await _writer.TrySendAsync(OmpRpcProtocol.BuildSteer(steer!.RequestId, text), cancellationToken).ConfigureAwait(false))
+            if (!await _writer.TrySendAsync(OmpRpcProtocol.BuildSteer(steer!.RequestId, text, images), cancellationToken).ConfigureAwait(false))
             {
                 _steerTracker.Abandon(steer);
                 return OmpSteerResult.NotSteerable;

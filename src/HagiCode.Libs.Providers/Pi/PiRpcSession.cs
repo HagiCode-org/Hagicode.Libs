@@ -720,7 +720,11 @@ internal sealed class PiRpcSession
     /// Writes one steer through the shared writer and waits, bounded, for Pi's answer. The steer is accepted only when Pi answers
     /// queued or handled; its outcome then arrives through the steer tracker.
     /// </summary>
-    private async Task<PiSteerResult> SteerRequestAsync(string steerId, string text, CancellationToken cancellationToken)
+    private async Task<PiSteerResult> SteerRequestAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<PiImageAttachment> images,
+        CancellationToken cancellationToken)
     {
         if (!_steerTracker.TryRegister(steerId, text, out var steer))
         {
@@ -729,7 +733,7 @@ internal sealed class PiRpcSession
 
         try
         {
-            if (!await _writer.TrySendAsync(PiRpcProtocol.BuildSteer(steer!.RequestId, text), cancellationToken).ConfigureAwait(false))
+            if (!await _writer.TrySendAsync(PiRpcProtocol.BuildSteer(steer!.RequestId, text, images), cancellationToken).ConfigureAwait(false))
             {
                 _steerTracker.Abandon(steer);
                 return PiSteerResult.NotSteerable;

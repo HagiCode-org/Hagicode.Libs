@@ -96,6 +96,17 @@ public sealed class OmpSteeringTests
     }
 
     [Test]
+    public void BuildSteer_adds_the_prompt_images_array_and_its_echo_is_still_recognized()
+    {
+        OmpRpcProtocol.BuildSteer("hagicode-steer-1", "look", [new OmpImageAttachment("image/png", [1, 2, 3])])
+            .ShouldBe("{\"id\":\"hagicode-steer-1\",\"type\":\"steer\",\"message\":\"look\",\"images\":[{\"type\":\"image\",\"data\":\"AQID\",\"mimeType\":\"image/png\"}]}");
+
+        // The record OMP 19.8.4 writes for an image steer: the text block plus the image blocks, flagged as steering.
+        using var echo = JsonDocument.Parse("{\"type\":\"message_start\",\"message\":{\"role\":\"user\",\"steering\":true,\"content\":[{\"type\":\"text\",\"text\":\"look\"},{\"type\":\"image\",\"data\":\"AQID\",\"mimeType\":\"image/png\"}]}}");
+        OmpRpcProtocol.ReadSteeringUserMessageText(echo.RootElement).ShouldBe("look");
+    }
+
+    [Test]
     public void BuildSetInterruptMode_writes_the_wait_mode_command()
     {
         OmpRpcProtocol.BuildSetInterruptMode()
