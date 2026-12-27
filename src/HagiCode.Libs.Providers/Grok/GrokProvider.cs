@@ -261,7 +261,12 @@ public class GrokProvider : ICliProvider<GrokOptions>
         yield return GrokAcpMessageMapper.CreateSessionLifecycleMessage(sessionHandle);
 
         using var receiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var promptRun = new GrokPromptRun(sessionClient, sessionHandle.SessionId, receiveCancellation, options.Steering);
+        var promptRun = new GrokPromptRun(
+            sessionClient,
+            sessionHandle.SessionId,
+            receiveCancellation,
+            options.Steering,
+            ReadInlineImageCapability(initializeResult));
         var userCancelled = false;
 
         promptRun.AttachSteering();

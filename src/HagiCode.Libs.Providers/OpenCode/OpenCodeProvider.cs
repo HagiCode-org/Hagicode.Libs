@@ -417,7 +417,7 @@ public class OpenCodeProvider : ICliProvider<OpenCodeOptions>
 
         var steering = options.Steering is null
             ? null
-            : new OpenCodeSteerTurn(client, sessionId, options.Steering, options.SteerDeliveryTimeout);
+            : new OpenCodeSteerTurn(client, sessionId, options.Steering, options.SteerDeliveryTimeout, imagesSupported);
         steering?.Start();
 
         var images = imagesSupported ? options.Images : Array.Empty<AcpImageBlock>();
@@ -889,9 +889,9 @@ public class OpenCodeProvider : ICliProvider<OpenCodeOptions>
         return exception.Message.StartsWith($"ACP method '{method}' failed", StringComparison.Ordinal);
     }
 
-    private static bool IsImageRejection(Exception exception)
+    internal static bool IsImageRejection(Exception exception, string method = SessionPromptMethod)
     {
-        return IsRpcFailure(exception, SessionPromptMethod) &&
+        return IsRpcFailure(exception, method) &&
                exception.Message.Contains("image", StringComparison.OrdinalIgnoreCase);
     }
 

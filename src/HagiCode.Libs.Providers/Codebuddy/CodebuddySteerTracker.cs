@@ -32,7 +32,18 @@ internal sealed class CodebuddySteerTracker
     /// <summary>
     /// Sends one steer and reports whether CodeBuddy acknowledged it.
     /// </summary>
-    public async Task<CodebuddySteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken = default)
+    public Task<CodebuddySteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken = default)
+    {
+        return SteerAsync(steerId, token => _sendSteer(steerId, text, token), cancellationToken);
+    }
+
+    /// <summary>
+    /// Tracks one steer whose <c>session/steer</c> request the caller builds, for example one that carries image blocks.
+    /// </summary>
+    public async Task<CodebuddySteerResult> SteerAsync(
+        string steerId,
+        Func<CancellationToken, Task<JsonElement>> send,
+        CancellationToken cancellationToken)
     {
         SteerState state;
         lock (_gate)
@@ -52,7 +63,7 @@ internal sealed class CodebuddySteerTracker
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(_deliveryTimeout);
-            reply = await _sendSteer(steerId, text, deadline.Token).ConfigureAwait(false);
+            reply = await send(deadline.Token).ConfigureAwait(false);
         }
         catch (Exception)
         {

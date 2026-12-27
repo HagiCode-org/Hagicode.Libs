@@ -97,6 +97,43 @@ public sealed class AntigravitySteerFeatureTests
     }
 
     [Test]
+    public async Task An_image_steer_sends_the_image_block_on_the_steered_prompt()
+    {
+        var agent = new AntigravityScriptedAgent { SteerOpenTurns = true }
+            .Enqueue(
+                new AntigravityTurnScript { Frames = [AntigravityScriptedFrames.Chunk("Counting 1, ")] },
+                AntigravityTurnScript.EndTurn(AntigravityScriptedFrames.Chunk("seen")));
+        var provider = new ScriptedAntigravityProvider(agent);
+        var steering = new AntigravityRunSteering();
+
+        var run = Task.Run(async () =>
+        {
+            await foreach (var _ in provider.ExecuteAsync(new AntigravityOptions { Steering = steering }, "count"))
+            {
+            }
+        });
+
+        var image = new AntigravityImageAttachment("img-1", "image/png", [1, 2, 3], "- /tmp/a.png");
+        var result = AntigravitySteerResult.NotSteerable;
+        await WaitUntilAsync(() =>
+        {
+            if (result != AntigravitySteerResult.Sent)
+            {
+                result = steering.SteerAsync("steer-img", "look", [image], CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            return result == AntigravitySteerResult.Sent;
+        });
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var blocks = agent.RequestsFor("session/prompt")[1]["params"]!["prompt"]!.AsArray();
+        blocks.Count.ShouldBe(2);
+        blocks[0]!["text"]!.GetValue<string>().ShouldBe("look");
+        blocks[1]!["type"]!.GetValue<string>().ShouldBe("image");
+        blocks[1]!["data"]!.GetValue<string>().ShouldBe("AQID");
+    }
+
+    [Test]
     public async Task A_steer_whose_prompt_fails_is_reported_as_not_consumed()
     {
         var agent = new AntigravityScriptedAgent { SteerOpenTurns = true }

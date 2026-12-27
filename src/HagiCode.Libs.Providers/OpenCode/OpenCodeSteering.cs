@@ -45,6 +45,7 @@ public sealed class OpenCodeRunSteering
 {
     private readonly object _gate = new();
     private Func<string, string, CancellationToken, Task<OpenCodeSteerResult>>? _sink;
+    private Func<string, string, IReadOnlyList<AcpImageBlock>, CancellationToken, Task<OpenCodeSteerResult>>? _imageSink;
 
     /// <summary>Raised once for every accepted steer when its outcome is resolved.</summary>
     public event EventHandler<OpenCodeSteerOutcomeEventArgs>? OutcomeObserved;
@@ -59,11 +60,49 @@ public sealed class OpenCodeRunSteering
         lock (_gate)
         {
             sink = _sink;
+            if (sink is null && _imageSink is { } imageSink)
+            {
+                sink = (id, message, token) => imageSink(id, message, [], token);
+            }
         }
 
         return sink is null
             ? Task.FromResult(OpenCodeSteerResult.NotSteerable)
             : sink(steerId, text, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the running execution to take a follow-up message with images. The images are delivered by the same rule as the
+    /// images of the execution's first prompt. With an empty list this is the text-only steer.
+    /// </summary>
+    /// <param name="steerId">A caller-chosen id that is unique among the steers of this execution.</param>
+    /// <param name="text">The text of the follow-up message.</param>
+    /// <param name="images">The images of the follow-up message, in order.</param>
+    /// <param name="cancellationToken">Cancels the send.</param>
+    /// <returns>
+    /// The same results as the text-only overload. It also answers <see cref="OpenCodeSteerResult.NotSteerable" />, writing nothing, when
+    /// an image cannot be sent or the execution cannot take images with a steer, so an image is never dropped silently.
+    /// </returns>
+    public Task<OpenCodeSteerResult> SteerAsync(string steerId, string text, IReadOnlyList<AcpImageBlock> images, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0)
+        {
+            return SteerAsync(steerId, text, cancellationToken);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(steerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        Func<string, string, IReadOnlyList<AcpImageBlock>, CancellationToken, Task<OpenCodeSteerResult>>? sink;
+        lock (_gate)
+        {
+            sink = _imageSink;
+        }
+
+        return sink is null || !images.All(static image => image is not null)
+            ? Task.FromResult(OpenCodeSteerResult.NotSteerable)
+            : sink(steerId, text, images, cancellationToken);
     }
 
     internal void Attach(Func<string, string, CancellationToken, Task<OpenCodeSteerResult>> sink)
@@ -72,6 +111,18 @@ public sealed class OpenCodeRunSteering
         lock (_gate)
         {
             _sink = sink;
+            _imageSink = null;
+        }
+    }
+
+    /// <summary>Connects the handle to an execution that can also send images with a steer.</summary>
+    internal void Attach(Func<string, string, IReadOnlyList<AcpImageBlock>, CancellationToken, Task<OpenCodeSteerResult>> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        lock (_gate)
+        {
+            _imageSink = sink;
+            _sink = null;
         }
     }
 
@@ -80,6 +131,7 @@ public sealed class OpenCodeRunSteering
         lock (_gate)
         {
             _sink = null;
+            _imageSink = null;
         }
     }
 
@@ -101,16 +153,23 @@ internal sealed class OpenCodeSteerTurn : IDisposable
     private readonly string _sessionId;
     private readonly OpenCodeRunSteering _handle;
     private readonly TimeSpan _deliveryTimeout;
+    private readonly bool _imagesSupported;
     private readonly object _gate = new();
     private readonly HashSet<string> _inFlight = new(StringComparer.Ordinal);
     private bool _active;
 
-    public OpenCodeSteerTurn(IAcpSessionClient client, string sessionId, OpenCodeRunSteering handle, TimeSpan deliveryTimeout)
+    public OpenCodeSteerTurn(
+        IAcpSessionClient client,
+        string sessionId,
+        OpenCodeRunSteering handle,
+        TimeSpan deliveryTimeout,
+        bool imagesSupported = false)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _sessionId = sessionId ?? throw new ArgumentNullException(nameof(sessionId));
         _handle = handle ?? throw new ArgumentNullException(nameof(handle));
         _deliveryTimeout = deliveryTimeout;
+        _imagesSupported = imagesSupported;
     }
 
     /// <summary>
@@ -129,7 +188,11 @@ internal sealed class OpenCodeSteerTurn : IDisposable
     /// <summary>
     /// Sends one steer. Returns <see cref="OpenCodeSteerResult.Sent"/> only when the answer is <c>injected</c>.
     /// </summary>
-    public async Task<OpenCodeSteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken)
+    public async Task<OpenCodeSteerResult> SteerAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<AcpImageBlock> images,
+        CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -149,23 +212,18 @@ internal sealed class OpenCodeSteerTurn : IDisposable
                 linked.CancelAfter(_deliveryTimeout);
             }
 
-            var answer = await _client.InvokeExtensionRequestAsync(
-                    SteeringMethod,
-                    new
-                    {
-                        sessionId = _sessionId,
-                        clientUserMessageId = steerId,
-                        prompt = new[]
-                        {
-                            new
-                            {
-                                type = "text",
-                                text,
-                            },
-                        },
-                    },
-                    linked.Token)
-                .ConfigureAwait(false);
+            // The rule of the first prompt: images go inline only when the agent advertised them, and a refused image prompt
+            // is sent once more as text. The caller's path manifest in the text still names the images.
+            var inline = _imagesSupported ? images : [];
+            JsonElement answer;
+            try
+            {
+                answer = await SendAsync(steerId, text, inline, linked.Token).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException exception) when (inline.Count > 0 && OpenCodeProvider.IsImageRejection(exception, SteeringMethod))
+            {
+                answer = await SendAsync(steerId, text, [], linked.Token).ConfigureAwait(false);
+            }
 
             var injected = answer.ValueKind == JsonValueKind.Object &&
                            answer.TryGetProperty("outcome", out var outcome) &&
@@ -193,6 +251,29 @@ internal sealed class OpenCodeSteerTurn : IDisposable
             _ = exception;
             return OpenCodeSteerResult.NotSteerable;
         }
+    }
+
+    private Task<JsonElement> SendAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<AcpImageBlock> images,
+        CancellationToken cancellationToken)
+    {
+        var prompt = new List<object>(images.Count + 1) { new { type = "text", text } };
+        foreach (var image in images)
+        {
+            prompt.Add(new { type = "image", data = image.Base64Data, mimeType = image.MimeType });
+        }
+
+        return _client.InvokeExtensionRequestAsync(
+            SteeringMethod,
+            new
+            {
+                sessionId = _sessionId,
+                clientUserMessageId = steerId,
+                prompt
+            },
+            cancellationToken);
     }
 
     /// <summary>

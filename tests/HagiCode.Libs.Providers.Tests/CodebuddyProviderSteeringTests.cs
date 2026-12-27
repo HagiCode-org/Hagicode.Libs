@@ -111,6 +111,41 @@ public sealed class CodebuddyProviderSteeringTests
         written.GetProperty("clientUserMessageId").GetString().ShouldBe(recorded.GetProperty("clientUserMessageId").GetString());
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task An_image_steer_follows_the_image_capability_of_the_connection(bool acceptsImages)
+    {
+        var steering = new CodebuddyRunSteering();
+        var client = new ScriptedAcpClient(LoadFixture("steer-acp-tool-call.jsonl"), acceptsImages);
+        var provider = new SteeringTestProvider(client, SupportedCliVersion);
+        using var cts = new CancellationTokenSource(RunTimeout);
+        var index = 0;
+        await foreach (var _ in provider.ExecuteAsync(new CodebuddyOptions { ExecutablePath = "fake-codebuddy", Steering = steering }, "prompt", cts.Token))
+        {
+            if (++index == 2)
+            {
+                var image = new CodebuddyImageAttachment("img-1", "image/png", [1, 2, 3], "- /tmp/a.png");
+                (await steering.SteerAsync(ToolCallSteerId, ToolCallSteerText, [image], cts.Token)).ShouldBe(CodebuddySteerResult.Sent);
+                client.Release();
+            }
+        }
+
+        var blocks = JsonDocument.Parse(client.SteerRequests.Single()).RootElement.GetProperty("contentBlocks");
+        if (acceptsImages)
+        {
+            blocks.GetArrayLength().ShouldBe(2);
+            blocks[0].GetProperty("text").GetString().ShouldBe(ToolCallSteerText);
+            blocks[1].GetProperty("type").GetString().ShouldBe("image");
+            blocks[1].GetProperty("data").GetString().ShouldBe("AQID");
+            blocks[1].GetProperty("mimeType").GetString().ShouldBe("image/png");
+        }
+        else
+        {
+            blocks.GetArrayLength().ShouldBe(1);
+            blocks[0].GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("- /tmp/a.png");
+        }
+    }
+
     [Test]
     public async Task Outcomes_are_reported_only_after_the_cli_client_is_disposed()
     {
@@ -392,7 +427,7 @@ public sealed class CodebuddyProviderSteeringTests
     /// Plays one recorded run. Pre notifications arrive when the prompt starts. The steer reply and the post notifications are
     /// released together when the provider writes the steer, in the recorded order. Release ends the run when no steer was written.
     /// </summary>
-    private sealed class ScriptedAcpClient(ScriptedRun run) : IAcpSessionClient
+    private sealed class ScriptedAcpClient(ScriptedRun run, bool acceptsImages = false) : IAcpSessionClient
     {
         private readonly Channel<AcpNotification> _notifications = Channel.CreateUnbounded<AcpNotification>();
         private readonly TaskCompletionSource<JsonElement> _prompt = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -405,7 +440,11 @@ public sealed class CodebuddyProviderSteeringTests
         public Task ConnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<JsonElement> InitializeAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(JsonSerializer.SerializeToElement(new { protocolVersion = 1 }));
+            Task.FromResult(JsonSerializer.SerializeToElement(new
+            {
+                protocolVersion = 1,
+                agentCapabilities = new { promptCapabilities = new { image = acceptsImages } }
+            }));
 
         public Task<JsonElement> InvokeBootstrapMethodAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
         {

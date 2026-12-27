@@ -200,6 +200,36 @@ public sealed class GrokProviderTests
         observation.AssistantText.ShouldBe("second answer");
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task An_image_steer_is_sent_only_when_the_agent_takes_images(bool supportsImages)
+    {
+        var client = new ScriptedPromptSessionClient(supportsImages);
+        var steering = new GrokRunSteering();
+        var provider = new ScriptedGrokProvider(client);
+
+        var collected = AcpExecutionObservation.CollectAsync(provider.ExecuteAsync(new GrokOptions { Steering = steering }, "first"));
+        await WaitUntilAsync(() => client.PromptCount >= 1);
+        var result = await steering.SteerAsync("steer-1", "second", [new GrokImageAttachment("image/png", [1, 2, 3])], CancellationToken.None);
+        result.ShouldBe(supportsImages ? GrokSteerResult.Sent : GrokSteerResult.NotSteerable);
+
+        if (supportsImages)
+        {
+            await WaitUntilAsync(() => client.PromptCount >= 2);
+            client.Results[1].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "end_turn", outputText = "second answer" }));
+        }
+
+        client.Results[0].SetResult(JsonSerializer.SerializeToElement(new { stopReason = "end_turn", outputText = "first answer" }));
+        await collected.WaitAsync(TimeSpan.FromSeconds(10));
+
+        client.PromptImageCounts.ShouldBe(supportsImages ? [0, 1] : [0]);
+        if (!supportsImages)
+        {
+            // Refused before the running turn was touched.
+            client.WireOrder.ShouldBe(["prompt:first"]);
+        }
+    }
+
     [Test]
     public async Task Steer_is_still_sent_when_the_cancel_cannot_be_written()
     {

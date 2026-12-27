@@ -237,10 +237,20 @@ public class CodebuddyProvider : ICliProvider<CodebuddyOptions>
                 await IsSteerableCliAsync(startContext.ExecutablePath, startupCts.Token).ConfigureAwait(false))
             {
                 var steerSessionId = sessionHandle.SessionId;
-                steerTracker = new CodebuddySteerTracker(
-                    (steerId, text, token) => SendSteerAsync(sessionClient, steerSessionId, steerId, text, token),
+                var tracker = new CodebuddySteerTracker(
+                    (steerId, text, token) => SendSteerAsync(sessionClient, steerSessionId, steerId, text, [], token),
                     options.SteerDeliveryTimeout);
-                steering.Attach((steerId, text, token) => steerTracker.SteerAsync(steerId, text, token));
+                steerTracker = tracker;
+                steering.Attach((steerId, text, images, token) =>
+                {
+                    // The plan of the first prompt: inline blocks when this connection advertised image input, otherwise path
+                    // rows in the text. With no images the text is unchanged and no block is added.
+                    var plan = CodebuddyImagePromptPlanner.Plan(text, images, acceptsInlineImages);
+                    return tracker.SteerAsync(
+                        steerId,
+                        sendToken => SendSteerAsync(sessionClient, steerSessionId, steerId, plan.Text, plan.InlineImages, sendToken),
+                        token);
+                });
             }
 
             try
@@ -311,8 +321,15 @@ public class CodebuddyProvider : ICliProvider<CodebuddyOptions>
         string sessionId,
         string steerId,
         string text,
+        IReadOnlyList<AcpImageBlock> images,
         CancellationToken cancellationToken)
     {
+        var contentBlocks = new List<object>(images.Count + 1) { new { type = "text", text } };
+        foreach (var image in images)
+        {
+            contentBlocks.Add(new { type = "image", data = image.Base64Data, mimeType = image.MimeType });
+        }
+
         // The raw request path is the one the session client exposes for methods outside the bootstrap set; the ACP client
         // serializes writes, and the reply is matched to its own request id.
         return sessionClient.InvokeBootstrapMethodAsync(
@@ -320,7 +337,7 @@ public class CodebuddyProvider : ICliProvider<CodebuddyOptions>
             new
             {
                 sessionId,
-                contentBlocks = new object[] { new { type = "text", text } },
+                contentBlocks,
                 clientUserMessageId = steerId
             },
             cancellationToken);

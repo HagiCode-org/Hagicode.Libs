@@ -44,22 +44,26 @@ internal sealed class GrokPromptRun
     private int _unmarkedPrompts;
     private int _markersSeen;
     private bool _closed;
+    private readonly bool _acceptsInlineImages;
 
     /// <summary>Initializes a new instance of the <see cref="GrokPromptRun" /> class.</summary>
     /// <param name="sessionClient">The ACP session client.</param>
     /// <param name="sessionId">The session the prompts run on.</param>
     /// <param name="receiveCancellation">The source that stops the notification stream once every prompt is finished and marked.</param>
     /// <param name="steering">The optional steering channel of the caller.</param>
+    /// <param name="acceptsInlineImages">Whether the agent advertised image prompts on this connection.</param>
     public GrokPromptRun(
         IAcpSessionClient sessionClient,
         string sessionId,
         CancellationTokenSource receiveCancellation,
-        GrokRunSteering? steering)
+        GrokRunSteering? steering,
+        bool acceptsInlineImages = false)
     {
         _sessionClient = sessionClient;
         _sessionId = sessionId;
         _receiveCancellation = receiveCancellation;
         _steering = steering;
+        _acceptsInlineImages = acceptsInlineImages;
     }
 
     /// <summary>Gets the result of the most recently started prompt. It is <see langword="null" /> before the first prompt starts.</summary>
@@ -149,8 +153,21 @@ internal sealed class GrokPromptRun
         }
     }
 
-    private async Task<GrokSteerResult> TrySteer(string steerId, string text, CancellationToken cancellationToken)
+    private async Task<GrokSteerResult> TrySteer(
+        string steerId,
+        string text,
+        IReadOnlyList<GrokImageAttachment> images,
+        CancellationToken cancellationToken)
     {
+        // Refused before the running turn is touched: the first prompt fails rather than drop an image, so a steer with an
+        // image the agent cannot take is not sent at all.
+        if (images.Count > 0 && !_acceptsInlineImages)
+        {
+            return GrokSteerResult.NotSteerable;
+        }
+
+        var blocks = images.Select(static image => new AcpImageBlock(image.MediaType, Convert.ToBase64String(image.Bytes))).ToArray();
+
         lock (_gate)
         {
             // Checked and counted under one lock, so the stream cannot stop between the check and the send.
@@ -169,7 +186,7 @@ internal sealed class GrokPromptRun
         // the steered prompt is still sent and simply runs after the turn, as it did before.
         await TryCancelRunningTurnAsync(cancellationToken).ConfigureAwait(false);
 
-        _ = SendAndTrack(text, [], cancellationToken, steerId);
+        _ = SendAndTrack(text, blocks, cancellationToken, steerId);
         return GrokSteerResult.Sent;
     }
 

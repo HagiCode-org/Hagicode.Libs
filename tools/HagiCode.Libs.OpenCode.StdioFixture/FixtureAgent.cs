@@ -27,6 +27,7 @@ internal sealed class FixtureAgent
     private bool _steerAnswered;
     private string _lastSteerText = string.Empty;
     private string _lastSteerId = string.Empty;
+    private int _lastSteerImageCount;
     private int _requestCounter;
 
     public FixtureAgent(string scenario)
@@ -139,7 +140,7 @@ internal sealed class FixtureAgent
 
     private JsonObject InitializeResult()
     {
-        var supportsImages = _scenario is "images" or "images-rejected";
+        var supportsImages = _scenario is "images" or "images-rejected" or "steer-images" or "steer-images-rejected";
         return new JsonObject
         {
             ["protocolVersion"] = 1,
@@ -237,6 +238,8 @@ internal sealed class FixtureAgent
             case "steer":
             case "steer-no-turn":
             case "steer-prompt-required":
+            case "steer-images":
+            case "steer-images-rejected":
                 PromptWithSteer(id);
                 break;
             case "cancel":
@@ -390,7 +393,9 @@ internal sealed class FixtureAgent
     {
         AgentMessage("Working");
         WaitUntil(() => _steerAnswered);
-        AgentMessage($"steered={_lastSteerText};id={_lastSteerId}");
+        // A real turn keeps running after an injected steer. Ending it at once races the client reading the steer's answer.
+        Thread.Sleep(200);
+        AgentMessage($"steered={_lastSteerText};id={_lastSteerId};steerImages={_lastSteerImageCount}");
         Respond(id, PromptResult("end_turn"));
     }
 
@@ -453,6 +458,15 @@ internal sealed class FixtureAgent
         var text = parameters?["prompt"] is JsonArray blocks && blocks.Count > 0
             ? blocks[0]?["text"]?.GetValue<string>() ?? string.Empty
             : string.Empty;
+        var imageCount = (parameters?["prompt"] as JsonArray)?.OfType<JsonObject>()
+            .Count(static block => block["type"]?.GetValue<string>() == "image") ?? 0;
+        if (imageCount > 0 && _scenario == "steer-images-rejected")
+        {
+            RespondError(id, -32602, "image input is not supported by this model");
+            return;
+        }
+
+        _lastSteerImageCount = imageCount;
         _lastSteerText = text;
         _lastSteerId = parameters?["clientUserMessageId"]?.GetValue<string>() ?? string.Empty;
         var outcome = _scenario switch

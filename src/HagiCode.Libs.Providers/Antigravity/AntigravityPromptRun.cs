@@ -22,18 +22,21 @@ internal sealed class AntigravityPromptRun
     private readonly string _sessionId;
     private readonly CancellationToken _cancellationToken;
     private readonly AntigravityRunSteering? _steering;
+    private readonly bool _acceptsInlineImages;
     private bool _closed;
 
     public AntigravityPromptRun(
         IAcpSessionClient sessionClient,
         string sessionId,
         CancellationToken cancellationToken,
-        AntigravityRunSteering? steering)
+        AntigravityRunSteering? steering,
+        bool acceptsInlineImages = false)
     {
         _sessionClient = sessionClient;
         _sessionId = sessionId;
         _cancellationToken = cancellationToken;
         _steering = steering;
+        _acceptsInlineImages = acceptsInlineImages;
         _steering?.Attach(SteerAsync);
     }
 
@@ -181,8 +184,16 @@ internal sealed class AntigravityPromptRun
         _steering?.Detach();
     }
 
-    private Task<AntigravitySteerResult> SteerAsync(string steerId, string text, CancellationToken cancellationToken)
+    private Task<AntigravitySteerResult> SteerAsync(
+        string steerId,
+        string text,
+        IReadOnlyList<AntigravityImageAttachment> images,
+        CancellationToken cancellationToken)
     {
+        // The plan of the first prompt: inline blocks when the connection advertised image input, otherwise path rows in the
+        // text. With no images the text is unchanged and no block is added.
+        var plan = AntigravityImagePromptPlanner.Plan(text, images, _acceptsInlineImages);
+
         lock (_gate)
         {
             // A steer is only meaningful once the first prompt is running, and only while the run is still open.
@@ -191,7 +202,7 @@ internal sealed class AntigravityPromptRun
                 return Task.FromResult(AntigravitySteerResult.NotSteerable);
             }
 
-            Start(text, steerId);
+            Start(plan.Text, steerId, plan.InlineImages);
         }
 
         return Task.FromResult(AntigravitySteerResult.Sent);

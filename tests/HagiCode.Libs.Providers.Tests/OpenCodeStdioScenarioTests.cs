@@ -177,6 +177,35 @@ public sealed class OpenCodeStdioScenarioTests
         Terminal(messages).GetProperty("text").GetString().ShouldContain("steered=change course");
     }
 
+    [TestCase("steer-images", "steerImages=1")]
+    [TestCase("steer-images-rejected", "steerImages=0")]
+    [TestCase("steer", "steerImages=0")]
+    public async Task Image_steer_follows_the_image_rule_of_the_first_prompt(string scenario, string expected)
+    {
+        using var workspace = new Workspace();
+        await using var provider = CreateProvider();
+        var steering = new OpenCodeRunSteering();
+        var options = workspace.Options(scenario) with { Steering = steering };
+
+        var messages = new List<CliMessage>();
+        var running = Task.Run(async () =>
+        {
+            await foreach (var message in provider.ExecuteAsync(options, "work", CancellationToken.None))
+            {
+                messages.Add(message);
+            }
+        });
+
+        await WaitUntilAsync(() => messages.Any(static message => message.Type == "assistant" && HasText(message, "Working")));
+        var image = new AcpImageBlock("image/png", Convert.ToBase64String([1, 2, 3]));
+        var result = await steering.SteerAsync("steer-1", "look", [image], CancellationToken.None);
+        await running;
+
+        result.ShouldBe(OpenCodeSteerResult.Sent);
+        Terminal(messages).GetProperty("text").GetString().ShouldContain("steered=look");
+        Terminal(messages).GetProperty("text").GetString().ShouldContain(expected);
+    }
+
     [Test]
     public async Task Steer_answered_with_no_running_turn_is_not_steerable()
     {

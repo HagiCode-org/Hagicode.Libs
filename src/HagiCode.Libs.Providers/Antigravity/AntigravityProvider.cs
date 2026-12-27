@@ -243,10 +243,11 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
         await AuthenticateIfRequestedAsync(sessionClient, options, initializeResult, startupCts.Token).ConfigureAwait(false);
 
         // The image capability belongs to this connection and this execution only; it is never stored on the provider.
+        var acceptsInlineImages = AntigravityImagePromptPlanner.ReadInlineImageCapability(initializeResult);
         var imagePlan = AntigravityImagePromptPlanner.Plan(
             prompt,
             options.ImageAttachments,
-            AntigravityImagePromptPlanner.ReadInlineImageCapability(initializeResult));
+            acceptsInlineImages);
 
         var sessionHandle = await StartSessionOrExplainSignInAsync(
             sessionClient,
@@ -263,7 +264,7 @@ public class AntigravityProvider : ICliProvider<AntigravityOptions>
             yield return AntigravityAcpMessageMapper.CreateImageDeliveryMessage(sessionHandle.SessionId, imagePlan.Deliveries);
         }
 
-        var run = new AntigravityPromptRun(sessionClient, sessionHandle.SessionId, cancellationToken, options.Steering);
+        var run = new AntigravityPromptRun(sessionClient, sessionHandle.SessionId, cancellationToken, options.Steering, acceptsInlineImages);
         try
         {
             await foreach (var message in StreamPromptAttemptAsync(
