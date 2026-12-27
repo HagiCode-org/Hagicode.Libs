@@ -22,6 +22,8 @@ dotnet test HagiCode.Libs.slnx -p:TestProfile=unit              # hermetic: no I
 dotnet test HagiCode.Libs.slnx -p:TestProfile=critical          # CriticalRegression smoke gate
 ```
 
+A `hagicode-core` build writes `bin/obj` here too, so run builds and tests under the shared resources and leave no build server behind: `hagi --base-url http://127.0.0.1:39170 agent resource run dotnet-build --scope host --with domain-test -- dotnet test HagiCode.Libs.slnx -nodeReuse:false -p:UseSharedCompilation=false` (`run dotnet-build --scope host` alone for a build). `--scope host` is needed: the file's `project` scope does not exclude sessions of another HagiCode project. `--base-url` puts sessions from every HagiCode backend in one queue; keep it.
+
 Tier markers, switch variables and filter expressions: `docs/testing-tiers.md`.
 
 ## Key Paths

@@ -1,8 +1,12 @@
 # Shared resources of this repository (`hagi agent resource`).
 version: 1
 resources:
-  # A hagicode-core build also writes bin/obj here. Both repositories define this name with project scope,
-  # so their builds and tests take turns: `hagi agent resource run dotnet-build -- <command>`.
+  # A hagicode-core build also writes bin/obj here. Both repositories define this name. Run it with --scope host (a project
+  # file cannot declare it, and project scope is keyed by HagiCode project),
+  # so their builds and tests take turns: `hagi --base-url http://127.0.0.1:39170 agent resource run dotnet-build --scope host -- <command>`.
   dotnet-build:
     type: exclusive
     scope: project
+    # An estimate, not measured: history replaces it after a few runs.
+    request:
+      memory: 8GiB
