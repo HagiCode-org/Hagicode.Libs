@@ -258,6 +258,26 @@ await foreach (var message in pi.ExecuteAsync(piOptions, "Plan a two-day Chongqi
 
 ```
 
+## Images in a steer
+
+Every `*RunSteering` handle (Claude Code, Codex, Pi, OMP, CodeBuddy, Copilot, OpenCode, Antigravity, Grok) also has a steer overload that takes images, typed as the images of that provider's first prompt:
+
+```csharp
+var result = await steering.SteerAsync("steer-1", "compare with this", images, cancellationToken);
+```
+
+The text is still required. With an empty list the message written to the CLI is the text-only steer. The overload returns `NotSteerable`, writing nothing, when an image cannot be sent, so an image is not dropped silently.
+
+| Provider | How the images travel |
+| --- | --- |
+| Claude Code | content blocks in the `user` message |
+| Codex | data-URL image items in the `turn/steer` input |
+| Pi, OMP | the `images` array of the `steer` command |
+| Copilot | blob attachments on the `immediate` message |
+| CodeBuddy, Antigravity | inline blocks when the CLI advertises image input, otherwise the path manifest in the text, as for the first prompt |
+| OpenCode | inline blocks when the agent advertises image input, retried as text if the model refuses them; otherwise text only, so keep the path manifest in the text |
+| Grok | image blocks on the steered prompt; `NotSteerable`, without cancelling the turn, when the agent does not advertise image input |
+
 ## Claude Code run steering
 
 `ClaudeCodeOptions.Steering` (default `null`, nothing changes) lets the host send follow-up user messages to an execution that is already running. Create one `ClaudeRunSteering` per run and pass it in the options; `SteerAsync` is only meaningful while `ExecuteAsync` is being iterated:
@@ -280,7 +300,7 @@ var result = await steering.SteerAsync("steer-1", "switch to lakes"); // Sent or
 - `Sent` means the line was written. Whether the CLI consumed it is reported later through `OutcomeObserved`, exactly once per accepted steer: `Consumed` when the echo arrives, `NotConsumed` when the run ends first. A run ends first on a timeout, on cancellation, when the CLI exits, or when an error result ends it.
 - A `result` does not end the run while an accepted steer is unconsumed. The run waits up to `SteerDeliveryTimeout` for the echo and then ends with the steer reported as `NotConsumed`.
 - `SteerAsync` returns `NotSteerable` and writes nothing when the handle is not attached (the CLI is not connected yet, or the run has ended), a steer with the same id is still outstanding, or the write fails.
-- Priority `now` and images in a steer are not offered for Claude Code. Pi steering is described in the next section.
+- Priority `now` is not offered for Claude Code. Pi steering is described in the next section.
 
 ## Pi run steering
 
@@ -565,6 +585,14 @@ A parent failure or cancellation while children run ends the turn at once and re
 **Known gap.** A background shell that finishes after the prompted session reported success can also start a follow-up turn. The hold tracks subagents only, so that follow-up is not awaited.
 
 **Verification.** These rules come from the design and are covered by the stdio fixture and the tracker tests. A live check against `opencode acp` is still pending.
+
+## Codex skill roots
+
+Set `CodexSessionOptions.SkillRoots` to absolute directories to load their skills for one run, on top of the skills Codex finds itself. A directory is one skill folder or holds skill folders, and a plugin manifest in it prefixes the names with the plugin name.
+
+- The run uses `codex app-server`, which receives the directories through `skills/extraRoots/set` before the thread starts or resumes. The CLI's configuration is not written, and the directories end with the process.
+- The run turns `omit_skill_descriptions` off, so the model sees each skill's description, not only its name.
+- When the app-server cannot be used (the CLI is older than the minimum version, or the handshake fails), the run uses `codex exec` and loads none of these skills. A warning says so.
 
 ## Codex agent work
 
