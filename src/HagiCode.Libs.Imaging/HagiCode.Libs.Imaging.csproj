@@ -22,7 +22,7 @@
 
   <PropertyGroup>
     <!-- Pinned NetVips.Native version. Must match Directory.Packages.props. -->
-    <NetVipsNativeVersion>8.18.7</NetVipsNativeVersion>
+    <NetVipsNativeVersion>8.18.8</NetVipsNativeVersion>
   </PropertyGroup>
 
   <ItemGroup>
