@@ -5,6 +5,9 @@ resources:
   # file cannot declare it, and project scope is keyed by HagiCode project),
   # so their builds and tests take turns: `hagi --base-url http://127.0.0.1:39170 agent resource run dotnet-build --scope host -- <command>`.
   dotnet-build:
+    displayName: ".NET 构建"
+    description: "hagicode-core 与 Hagicode.Libs 的构建和测试会写同一批 bin/obj，用它排队。需要以 --scope host 运行。"
+    tags: ["dotnet", "构建"]
     type: exclusive
     scope: project
     # An estimate, not measured: history replaces it after a few runs.
