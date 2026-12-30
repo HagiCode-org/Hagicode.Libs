@@ -463,7 +463,11 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                     SessionId: sessionId,
                     Content: ExtractToolExecutionContent(toolCompleteEvent),
                     ToolCallId: toolCompleteEvent.Data.ToolCallId,
-                    ToolSucceeded: toolCompleteEvent.Data.Success));
+                    ToolSucceeded: toolCompleteEvent.Data.Success,
+                    ToolImages: toolCompleteEvent.Data.Result?.Contents?
+                        .OfType<ToolExecutionCompleteContentImage>()
+                        .Select(static image => new CopilotToolImage(image.Data, image.MimeType))
+                        .ToArray()));
                 break;
 
             case SessionErrorEvent errorEvent:
@@ -847,13 +851,22 @@ internal sealed class GitHubCopilotSdkGateway : ICopilotSdkGateway
                 toolCompleteEvent.Data.Error?.Code,
                 toolCompleteEvent.Data.Result?.DetailedContent,
                 toolCompleteEvent.Data.Result?.Content,
-                SerializeForDiagnostics(toolCompleteEvent.Data.Result?.Contents));
+                SerializeForDiagnostics(WithoutImages(toolCompleteEvent)));
         }
 
         return FirstNonEmpty(
             toolCompleteEvent.Data.Result?.DetailedContent,
             toolCompleteEvent.Data.Result?.Content,
-            SerializeForDiagnostics(toolCompleteEvent.Data.Result?.Contents));
+            SerializeForDiagnostics(WithoutImages(toolCompleteEvent)));
+    }
+
+    // Images travel in ToolImages; serialized into the result text their base64 would only bloat it.
+    private static ToolExecutionCompleteContent[]? WithoutImages(ToolExecutionCompleteEvent toolCompleteEvent)
+    {
+        var contents = toolCompleteEvent.Data.Result?.Contents?
+            .Where(static content => content is not ToolExecutionCompleteContentImage)
+            .ToArray();
+        return contents is { Length: > 0 } ? contents : null;
     }
 
     private static string? FirstNonEmpty(params string?[] values)

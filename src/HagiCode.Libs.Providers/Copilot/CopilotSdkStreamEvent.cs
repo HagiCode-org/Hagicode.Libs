@@ -46,4 +46,8 @@ internal sealed record CopilotSdkStreamEvent(
     string? FusionPhaseId = null,
     string? FusionPhaseKind = null,
     string? FusionCommitId = null,
-    string? FusionPattern = null);
+    string? FusionPattern = null,
+    IReadOnlyList<CopilotToolImage>? ToolImages = null);
+
+/// <summary>One image a Copilot tool returned, as the SDK delivered it.</summary>
+internal sealed record CopilotToolImage(string Data, string MimeType);

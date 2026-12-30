@@ -634,6 +634,7 @@ public class CopilotProvider : ICliProvider<CopilotOptions>, ICopilotModelCapabi
                     ["tool_name"] = eventData.ToolName,
                     ["tool_call_id"] = eventData.ToolCallId,
                     ["text"] = eventData.Content,
+                    ["images"] = eventData.ToolImages?.Select(static image => new { type = "image", data = image.Data, mimeType = image.MimeType }).ToArray(),
                     ["parent_tool_use_id"] = eventData.ParentToolUseId,
                     ["source_tracked"] = eventData.SourceTracked,
                     ["failed"] = eventData.ToolSucceeded is false
