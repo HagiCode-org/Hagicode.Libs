@@ -20,15 +20,10 @@
     <None Include="..\..\assets\nuget\icon.png" Pack="true" PackagePath="\" Link="icon.png" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <!-- Pinned NetVips.Native version. Must match Directory.Packages.props. -->
-    <NetVipsNativeVersion>8.18.8</NetVipsNativeVersion>
-  </PropertyGroup>
-
   <ItemGroup>
     <!--
       The package carries its own native assets: one shared libvips library per RID, copied from the NetVips.Native
-      package for that RID. Consumers receive only the runtime folder that matches their platform (task 4.2).
+      package for that RID ($(NetVipsNativeVersion) comes from Directory.Packages.props). Consumers receive only the runtime folder that matches their platform (task 4.2).
     -->
     <None Include="$(NuGetPackageRoot)netvips.native.win-x64/$(NetVipsNativeVersion)/runtimes/win-x64/native/*" Pack="true" PackagePath="runtimes/win-x64/native/" />
     <None Include="$(NuGetPackageRoot)netvips.native.linux-x64/$(NetVipsNativeVersion)/runtimes/linux-x64/native/*" Pack="true" PackagePath="runtimes/linux-x64/native/" />

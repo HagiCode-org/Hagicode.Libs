@@ -2,6 +2,8 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <!-- One version for the four NetVips.Native packages. HagiCode.Libs.Imaging also packs their files by this path. -->
+    <NetVipsNativeVersion>8.18.8</NetVipsNativeVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,10 +22,10 @@
     <PackageVersion Include="NUnit" Version="5.0.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageVersion Include="NetVips" Version="3.2.0" />
-    <PackageVersion Include="NetVips.Native.win-x64" Version="8.18.8" />
-    <PackageVersion Include="NetVips.Native.linux-x64" Version="8.18.8" />
-    <PackageVersion Include="NetVips.Native.osx-x64" Version="8.18.8" />
-    <PackageVersion Include="NetVips.Native.osx-arm64" Version="8.18.8" />
+    <PackageVersion Include="NetVips.Native.win-x64" Version="$(NetVipsNativeVersion)" />
+    <PackageVersion Include="NetVips.Native.linux-x64" Version="$(NetVipsNativeVersion)" />
+    <PackageVersion Include="NetVips.Native.osx-x64" Version="$(NetVipsNativeVersion)" />
+    <PackageVersion Include="NetVips.Native.osx-arm64" Version="$(NetVipsNativeVersion)" />
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
