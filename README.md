@@ -169,7 +169,10 @@ The descriptor follows the OpenCode 2 install guidance (`npm install -g @opencod
 - `ApprovalMode` is passed as `--approval-mode`. Permission requests get the one-time allow option unless `PermissionHandler` is set.
 - Questions (`ask_user_question`) arrive as `elicitation/create` forms and are answered through `UserInputHandler`. They are asked even in `yolo` mode.
 - Steering is pulled by the agent (`craft/drainMidTurnQueue`) after a tool call. A message queued when no further tool call follows is reported as `NotConsumed`.
-- Not offered: subscription quota and images.
+- Images in `QwenOptions.Images` are sent as ACP image blocks. The run fails when the agent does not advertise `promptCapabilities.image`. A model without image input cannot read them.
+- `QwenOptions.ReasoningEffort` (`low` to `max`) is set as the session option `reasoning_effort`. Unset keeps the default of the model. The run fails when the model has no reasoning control; Qwen Code takes that from the model configuration.
+- `QwenOptions.Model` is also set on the session, because a resumed session keeps its first model. With `QwenOptions.RequireRegisteredModel`, a model that no `modelProviders` entry registers fails the run.
+- Not offered: subscription quota.
 
 ## OpenCode ACP runtime
 
