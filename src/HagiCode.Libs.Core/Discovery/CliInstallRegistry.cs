@@ -216,6 +216,16 @@ public static class CliInstallRegistry
         },
 
         new CliInstallDescriptor(
+            ProviderName: "Qwen",
+            NpmPackage: "@qwen-code/qwen-code",
+            PinnedVersion: "0.36.1",
+            ExecutableCandidates: ["qwen"],
+            IsPubliclyInstallable: true)
+        {
+            WindowsExecutableEvidence = "PreferNative, not examined. The npm package installs a cmd shim; Windows was not tested.",
+        },
+
+        new CliInstallDescriptor(
             ProviderName: "Kimi",
             NpmPackage: string.Empty,
             PinnedVersion: string.Empty,

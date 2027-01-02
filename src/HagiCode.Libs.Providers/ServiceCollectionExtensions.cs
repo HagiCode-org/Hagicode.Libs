@@ -18,6 +18,7 @@ using HagiCode.Libs.Providers.Kiro;
 using HagiCode.Libs.Providers.OpenCode;
 using HagiCode.Libs.Providers.Omp;
 using HagiCode.Libs.Providers.Pi;
+using HagiCode.Libs.Providers.Qwen;
 using HagiCode.Libs.Providers.Pooling;
 using HagiCode.Libs.Providers.Quota;
 using HagiCode.Libs.Providers.Telemetry;
@@ -88,6 +89,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<OmpProvider>();
         services.AddSingleton<QoderCliProvider>();
         services.AddSingleton<DshProvider>();
+        services.AddSingleton<QwenProvider>();
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<ClaudeCodeProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<CodebuddyProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<CopilotProvider>());
@@ -104,6 +106,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<OmpProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<QoderCliProvider>());
         services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<DshProvider>());
+        services.AddSingleton<ICliProvider>(serviceProvider => serviceProvider.GetRequiredService<QwenProvider>());
         services.AddSingleton<ICliProvider<ClaudeCodeOptions>>(serviceProvider => serviceProvider.GetRequiredService<ClaudeCodeProvider>());
         services.AddSingleton<ICliProvider<CodebuddyOptions>>(serviceProvider => serviceProvider.GetRequiredService<CodebuddyProvider>());
         services.AddSingleton<ICliProvider<CopilotOptions>>(serviceProvider => serviceProvider.GetRequiredService<CopilotProvider>());
@@ -120,6 +123,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICliProvider<OmpOptions>>(serviceProvider => serviceProvider.GetRequiredService<OmpProvider>());
         services.AddSingleton<ICliProvider<QoderCliOptions>>(serviceProvider => serviceProvider.GetRequiredService<QoderCliProvider>());
         services.AddSingleton<ICliProvider<DshOptions>>(serviceProvider => serviceProvider.GetRequiredService<DshProvider>());
+        services.AddSingleton<ICliProvider<QwenOptions>>(serviceProvider => serviceProvider.GetRequiredService<QwenProvider>());
         AddQuotaProbes(services);
         services.AddSingleton(static serviceProvider =>
         {
@@ -171,6 +175,12 @@ public static class ServiceCollectionExtensions
                 if (provider is CodexProvider)
                 {
                     registry.Register(provider.Name, provider, ["codex-cli", "openai-codex"]);
+                    continue;
+                }
+
+                if (provider is QwenProvider)
+                {
+                    registry.Register(provider.Name, provider, ["qwen-code", "qwen-cli"]);
                     continue;
                 }
 

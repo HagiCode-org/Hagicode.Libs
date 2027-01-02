@@ -18,6 +18,7 @@ using HagiCode.Libs.Providers.OpenCode;
 using HagiCode.Libs.Providers.Omp;
 using HagiCode.Libs.Providers.Pi;
 using HagiCode.Libs.Providers.QoderCli;
+using HagiCode.Libs.Providers.Qwen;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HagiCode.Libs.Providers.Tests;
@@ -155,7 +156,10 @@ public sealed class DependencyInjectionTests
         registry.GetProvider<OmpOptions>("omp").ShouldBeOfType<OmpProvider>();
         registry.GetProvider<OmpOptions>("omp-cli").ShouldBeOfType<OmpProvider>();
         registry.GetProvider<QoderCliOptions>("qodercli").ShouldBeOfType<QoderCliProvider>();
-        registry.GetAllProviders().Select(static provider => provider.Name).ShouldBe(["claude-code", "codebuddy", "copilot", "codex", "antigravity", "deepagents", "junie", "dsh", "hermes", "kimi", "grok", "kiro-cli", "opencode", "pi", "omp", "qodercli"], ignoreOrder: true);
+        registry.GetProvider<QwenOptions>("qwen").ShouldBeOfType<QwenProvider>();
+        registry.GetProvider<QwenOptions>("qwen-code").ShouldBeOfType<QwenProvider>();
+        registry.GetProvider<QwenOptions>("qwen-cli").ShouldBeOfType<QwenProvider>();
+        registry.GetAllProviders().Select(static provider => provider.Name).ShouldBe(["claude-code", "codebuddy", "copilot", "codex", "antigravity", "deepagents", "junie", "dsh", "hermes", "kimi", "grok", "kiro-cli", "opencode", "pi", "omp", "qodercli", "qwen"], ignoreOrder: true);
     }
 
     [Test]

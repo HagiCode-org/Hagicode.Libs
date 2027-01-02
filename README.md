@@ -146,6 +146,7 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 | CodeBuddy | (private) | — | No |
 | Hermes | (private) | — | No |
 | Kimi | (local / explicit validation) | — | No |
+| Qwen | `@qwen-code/qwen-code` | 0.36.1 | No |
 | Grok | (local / explicit validation, signed-in account) | — | No |
 | Pi | `@earendil-works/pi-coding-agent` (local / explicit validation, Node >=22.19.0) | — | No |
 | QoderCLI | (private) | — | No |
@@ -159,6 +160,16 @@ All CLI metadata is centralized in `HagiCode.Libs.Core.Discovery.CliInstallRegis
 - public installability: `true`
 
 The descriptor follows the OpenCode 2 install guidance (`npm install -g @opencode/cli`). The 1.x line stayed on the `opencode-ai` package name and is not supported.
+
+## Qwen Code ACP runtime
+
+`QwenProvider` starts one `qwen --acp` process per execution. The model endpoint and the API key come from the Qwen Code user configuration (`~/.qwen`) or the environment; the provider never reads or writes them.
+
+- Resume uses `session/resume`. An unknown session is replaced by a new one and the lifecycle message says `restarted`.
+- `ApprovalMode` is passed as `--approval-mode`. Permission requests get the one-time allow option unless `PermissionHandler` is set.
+- Questions (`ask_user_question`) arrive as `elicitation/create` forms and are answered through `UserInputHandler`. They are asked even in `yolo` mode.
+- Steering is pulled by the agent (`craft/drainMidTurnQueue`) after a tool call. A message queued when no further tool call follows is reported as `NotConsumed`.
+- Not offered: subscription quota and images.
 
 ## OpenCode ACP runtime
 

@@ -25,6 +25,7 @@ The table is checked against the extractor factories by `SessionTelemetryCapabil
 | `opencode` | P | P | P | P | P | P | P | C |
 | `pi` | P | N | P | C | P | P | P | C |
 | `qodercli` | P | N | P | P | P | N | P | C |
+| `qwen` | P | P | P | P | P | P | P | C |
 <!-- matrix:end -->
 
 ## Notes

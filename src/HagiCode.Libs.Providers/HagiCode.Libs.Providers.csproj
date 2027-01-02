@@ -11,7 +11,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <PackageId>HagiCode.Libs.Providers</PackageId>
-    <Description>Provider abstractions and built-in HagiCode CLI integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Antigravity, Grok Build, Hermes, Kimi, Kiro, OpenCode, Pi, and QoderCLI.</Description>
+    <Description>Provider abstractions and built-in HagiCode CLI integrations for Claude Code, Copilot, Codex, DeepAgents, CodeBuddy, Antigravity, Grok Build, Hermes, Kimi, Kiro, OpenCode, Pi, QoderCLI, and Qwen Code.</Description>
     <PackageTags>hagicode;cli;providers;claude;copilot;codex;deepagents;codebuddy;antigravity;grok;hermes;kimi;kiro;opencode;pi;qodercli</PackageTags>
     <Authors>HagiCode</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

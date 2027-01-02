@@ -148,7 +148,7 @@ public sealed partial class CliInstallRegistryTests
     {
         CliInstallRegistry.PubliclyInstallable
             .Select(static descriptor => descriptor.ProviderName)
-            .ShouldBe(["ClaudeCode", "Copilot", "Codex", "OpenCode"], ignoreOrder: true);
+            .ShouldBe(["ClaudeCode", "Copilot", "Codex", "OpenCode", "Qwen"], ignoreOrder: true);
     }
 
     [Test]
