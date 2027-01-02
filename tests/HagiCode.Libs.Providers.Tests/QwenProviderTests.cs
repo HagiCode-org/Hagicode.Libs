@@ -80,6 +80,81 @@ public sealed class QwenProviderTests
         messages[0].Content.GetProperty("restarted").GetBoolean().ShouldBeTrue();
     }
 
+    [Test]
+    public async Task Images_are_sent_as_prompt_blocks_after_the_text()
+    {
+        var transport = new ScriptedQwen { AcceptsImages = true };
+
+        await RunAsync(new TestQwenProvider(transport), new QwenOptions { Images = [new AcpImageBlock("image/png", "aGk=")] });
+
+        var blocks = transport.Prompt!.AsArray();
+        blocks.Count.ShouldBe(2);
+        blocks[1]!["type"]!.GetValue<string>().ShouldBe("image");
+        blocks[1]!["mimeType"]!.GetValue<string>().ShouldBe("image/png");
+        blocks[1]!["data"]!.GetValue<string>().ShouldBe("aGk=");
+    }
+
+    [Test]
+    public async Task Images_fail_the_run_when_the_agent_does_not_advertise_them()
+    {
+        var options = new QwenOptions { Images = [new AcpImageBlock("image/png", "aGk=")] };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => RunAsync(new TestQwenProvider(new ScriptedQwen()), options));
+    }
+
+    [Test]
+    public async Task Reasoning_effort_is_set_on_the_session_before_the_prompt()
+    {
+        var transport = new ScriptedQwen();
+
+        await RunAsync(new TestQwenProvider(transport), new QwenOptions { ReasoningEffort = "high" });
+
+        transport.ConfigOption!["sessionId"]!.GetValue<string>().ShouldBe("s");
+        transport.ConfigOption["configId"]!.GetValue<string>().ShouldBe("reasoning_effort");
+        transport.ConfigOption["value"]!.GetValue<string>().ShouldBe("high");
+    }
+
+    [Test]
+    public async Task Reasoning_effort_the_model_cannot_take_fails_the_run()
+    {
+        var transport = new ScriptedQwen { RejectsReasoning = true };
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(
+            () => RunAsync(new TestQwenProvider(transport), new QwenOptions { ReasoningEffort = "high" }));
+
+        failure.Message.ShouldContain("reasoning level 'high'");
+        transport.Prompt.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task A_session_on_another_model_is_switched_to_the_requested_one()
+    {
+        var transport = new ScriptedQwen
+        {
+            ModelOption = """{"id":"model","currentValue":"old(openai)","options":[{"value":"old(openai)"},{"value":"new(openai)"}]}""",
+        };
+
+        await RunAsync(new TestQwenProvider(transport), new QwenOptions { Model = "new" });
+
+        transport.ConfigOption!["configId"]!.GetValue<string>().ShouldBe("model");
+        transport.ConfigOption!["value"]!.GetValue<string>().ShouldBe("new(openai)");
+    }
+
+    [Test]
+    public async Task A_required_model_that_is_not_registered_fails_the_run()
+    {
+        var transport = new ScriptedQwen
+        {
+            ModelOption = """{"id":"model","currentValue":"$runtime|openai|new(openai)","options":[{"value":"$runtime|openai|new(openai)"}]}""",
+        };
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(
+            () => RunAsync(new TestQwenProvider(transport), new QwenOptions { Model = "new", RequireRegisteredModel = true }));
+
+        failure.Message.ShouldContain("no model 'new'");
+        transport.Prompt.ShouldBeNull();
+    }
+
     private static async Task<List<CliMessage>> RunAsync(QwenProvider provider, QwenOptions options)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -109,6 +184,17 @@ public sealed class QwenProviderTests
     {
         private readonly Channel<string> _frames = Channel.CreateUnbounded<string>();
         private readonly Dictionary<int, TaskCompletionSource<JsonNode>> _replies = [];
+
+        public bool AcceptsImages { get; init; }
+
+        public JsonNode? Prompt { get; private set; }
+
+        public bool RejectsReasoning { get; init; }
+
+        public JsonNode? ConfigOption { get; private set; }
+
+        /// <summary>The model option of the session the agent reports, as JSON, or null for a session without one.</summary>
+        public string? ModelOption { get; init; }
 
         public bool AskQuestion { get; init; }
 
@@ -153,15 +239,33 @@ public sealed class QwenProviderTests
             switch (method)
             {
                 case "initialize":
-                    Reply(id!, """{"protocolVersion":1,"agentInfo":{"version":"0.36.1"}}""");
+                    Reply(id!, JsonSerializer.Serialize(new
+                    {
+                        protocolVersion = 1,
+                        agentInfo = new { version = "0.36.1" },
+                        agentCapabilities = new { promptCapabilities = new { image = AcceptsImages } },
+                    }));
                     break;
                 case "session/new":
-                    Reply(id!, """{"sessionId":"s"}""");
+                    Reply(id!, ModelOption is null ? """{"sessionId":"s"}""" : $$"""{"sessionId":"s","configOptions":[{{ModelOption}}]}""");
                     break;
                 case "session/resume":
                     Send(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = id!.GetValue<int>(), error = new { code = -32002, message = "Resource not found" } }));
                     break;
+                case "session/set_config_option":
+                    ConfigOption = frame["params"]!.DeepClone();
+                    if (RejectsReasoning)
+                    {
+                        Send(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = id!.GetValue<int>(), error = new { code = -32602, message = "Reasoning is not supported by the current model" } }));
+                    }
+                    else
+                    {
+                        Reply(id!, """{"configOptions":[]}""");
+                    }
+
+                    break;
                 case "session/prompt":
+                    Prompt = frame["params"]!["prompt"]!.DeepClone();
                     _ = RunTurnAsync(id!.DeepClone());
                     break;
             }

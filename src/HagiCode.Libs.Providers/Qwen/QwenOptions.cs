@@ -8,6 +8,12 @@ namespace HagiCode.Libs.Providers.Qwen;
 /// </summary>
 public sealed record QwenOptions
 {
+    /// <summary>
+    /// Gets the images of the prompt, sent as ACP image blocks after the text. The caller applies <see cref="AcpImageInputLimits" />.
+    /// The execution fails when the agent does not advertise <c>promptCapabilities.image</c>.
+    /// </summary>
+    public IReadOnlyList<AcpImageBlock> Images { get; init; } = [];
+
     /// <summary>Gets the executable path. When unset, <c>qwen</c> is resolved from the environment.</summary>
     public string? ExecutablePath { get; init; }
 
@@ -22,6 +28,19 @@ public sealed record QwenOptions
     /// <c>yolo</c>. Null keeps the configured mode.
     /// </summary>
     public string? ApprovalMode { get; init; }
+
+    /// <summary>
+    /// Gets the reasoning level of the session, set as the ACP option <c>reasoning_effort</c>: <c>low</c>, <c>medium</c>,
+    /// <c>high</c>, <c>xhigh</c> or <c>max</c>. Null keeps the model's default. The execution fails when the model has no
+    /// reasoning control.
+    /// </summary>
+    public string? ReasoningEffort { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Model" /> must be a model that a <c>modelProviders</c> entry registers. Set it for a
+    /// model routed through a gateway: without the entry, Qwen Code would send the request to the endpoint of its environment.
+    /// </summary>
+    public bool RequireRegisteredModel { get; init; }
 
     /// <summary>
     /// Gets the session to resume with <c>session/resume</c>. When it cannot be resumed, a new session is created and the
@@ -60,6 +79,6 @@ public sealed record QwenOptions
     /// <summary>Formats the options for diagnostics. Environment values and arguments are not printed.</summary>
     public override string ToString()
     {
-        return $"QwenOptions {{ ExecutablePath = {ExecutablePath}, WorkingDirectory = {WorkingDirectory}, Model = {Model}, ApprovalMode = {ApprovalMode}, SessionId = {SessionId} }}";
+        return $"QwenOptions {{ ExecutablePath = {ExecutablePath}, WorkingDirectory = {WorkingDirectory}, Model = {Model}, ApprovalMode = {ApprovalMode}, ReasoningEffort = {ReasoningEffort}, SessionId = {SessionId} }}";
     }
 }

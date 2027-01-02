@@ -54,8 +54,17 @@ public class QwenProvider : ICliProvider<QwenOptions>
         var workingDirectory = ResolveWorkingDirectory(options);
         var startContext = await CreateStartContextAsync(options, workingDirectory, cancellationToken).ConfigureAwait(false);
         await using var client = CreateSessionClient(startContext, options);
-        await InitializeAsync(client, options, cancellationToken).ConfigureAwait(false);
-        var (sessionId, resumeMode) = await OpenSessionAsync(client, options, workingDirectory, cancellationToken).ConfigureAwait(false);
+        var initialize = await InitializeAsync(client, options, cancellationToken).ConfigureAwait(false);
+        if (options.Images.Count > 0 && !AcceptsImages(initialize))
+        {
+            throw new InvalidOperationException(
+                "Qwen Code did not advertise image prompts (promptCapabilities.image), so the attached images cannot be sent.");
+        }
+
+        var (sessionId, resumeMode, session) = await OpenSessionAsync(client, options, workingDirectory, cancellationToken).ConfigureAwait(false);
+        // The model comes first: the reasoning levels on offer are those of the session's model.
+        await ApplyModelAsync(client, sessionId, session, options, cancellationToken).ConfigureAwait(false);
+        await ApplyReasoningEffortAsync(client, sessionId, options, cancellationToken).ConfigureAwait(false);
 
         yield return QwenAcpMessageMapper.CreateSessionLifecycleMessage(
             sessionId,
@@ -67,7 +76,7 @@ public class QwenProvider : ICliProvider<QwenOptions>
         var stopReason = "end_turn";
         using var pumpSource = new CancellationTokenSource();
         options.Steering?.Start();
-        var promptTask = client.SendPromptWithCompletionMarkerAsync(sessionId, prompt, [], pumpSource.Token);
+        var promptTask = client.SendPromptWithCompletionMarkerAsync(sessionId, prompt, options.Images, pumpSource.Token);
         _ = promptTask.ContinueWith(
             static (task, state) =>
             {
@@ -241,6 +250,11 @@ public class QwenProvider : ICliProvider<QwenOptions>
         return new SubprocessAcpTransport(_processManager, startContext);
     }
 
+    private static bool AcceptsImages(JsonElement initialize) =>
+        initialize.TryGetProperty("agentCapabilities", out var agent) && agent.ValueKind == JsonValueKind.Object &&
+        agent.TryGetProperty("promptCapabilities", out var prompt) && prompt.ValueKind == JsonValueKind.Object &&
+        prompt.TryGetProperty("image", out var image) && image.ValueKind == JsonValueKind.True;
+
     private static JsonElement? AnswerExtensionRequest(QwenOptions options, string method, JsonElement parameters)
     {
         // An error answer would make the agent stop asking for the rest of the session, so an empty queue is answered too.
@@ -362,7 +376,7 @@ public class QwenProvider : ICliProvider<QwenOptions>
         }
     }
 
-    private static async Task<(string SessionId, string ResumeMode)> OpenSessionAsync(
+    private static async Task<(string SessionId, string ResumeMode, JsonElement Session)> OpenSessionAsync(
         IAcpSessionClient client,
         QwenOptions options,
         string workingDirectory,
@@ -378,11 +392,11 @@ public class QwenProvider : ICliProvider<QwenOptions>
                 try
                 {
                     // session/resume restores the context without replaying the history.
-                    await client.SendRequestAsync(
+                    var resumed = await client.SendRequestAsync(
                         "session/resume",
                         new { sessionId = requested, cwd = workingDirectory, mcpServers = Array.Empty<object>() },
                         source.Token).ConfigureAwait(false);
-                    return (requested, "resumed");
+                    return (requested, "resumed", resumed);
                 }
                 catch (InvalidOperationException)
                 {
@@ -396,11 +410,88 @@ public class QwenProvider : ICliProvider<QwenOptions>
                 source.Token).ConfigureAwait(false);
             var sessionId = QwenAcpMessageMapper.ReadString(created, "sessionId")
                             ?? throw new InvalidOperationException("Qwen Code did not return a session identifier.");
-            return (sessionId, resumeMode);
+            return (sessionId, resumeMode, created);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("Qwen Code did not create the session in time.");
+        }
+    }
+
+    /// <summary>
+    /// Puts the session on <see cref="QwenOptions.Model" />. <c>--model</c> alone is not enough: a resumed session keeps the model it was
+    /// created with. A name that no <c>modelProviders</c> entry registers becomes a <c>$runtime|</c> model, which Qwen Code sends to the
+    /// endpoint of its environment; <see cref="QwenOptions.RequireRegisteredModel" /> fails the run instead.
+    /// </summary>
+    private static async Task ApplyModelAsync(
+        IAcpSessionClient client,
+        string sessionId,
+        JsonElement session,
+        QwenOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (ArgumentValueNormalizer.NormalizeOptionalValue(options.Model) is not { } model)
+        {
+            return;
+        }
+
+        // A value of the model option is '<model id>(<auth type>)'; the id of an unregistered model starts with '$runtime|'.
+        var prefix = model + "(";
+        string? current = null;
+        string? registered = null;
+        if (session.ValueKind == JsonValueKind.Object &&
+            session.TryGetProperty("configOptions", out var configOptions) && configOptions.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var option in configOptions.EnumerateArray())
+            {
+                if (QwenAcpMessageMapper.ReadString(option, "id") != "model" ||
+                    !option.TryGetProperty("options", out var values) || values.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                current = QwenAcpMessageMapper.ReadString(option, "currentValue");
+                registered = values.EnumerateArray()
+                    .Select(static value => QwenAcpMessageMapper.ReadString(value, "value"))
+                    .FirstOrDefault(value => value?.StartsWith(prefix, StringComparison.Ordinal) == true);
+            }
+        }
+
+        if (registered is null)
+        {
+            if (options.RequireRegisteredModel)
+            {
+                throw new InvalidOperationException(
+                    $"Qwen Code has no model '{model}' in modelProviders. Connect Qwen Code in Magpie or pick another model.");
+            }
+
+            return;
+        }
+
+        if (current?.StartsWith(prefix, StringComparison.Ordinal) != true)
+        {
+            await client.SetConfigOptionAsync(sessionId, "model", registered, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ApplyReasoningEffortAsync(
+        IAcpSessionClient client,
+        string sessionId,
+        QwenOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (ArgumentValueNormalizer.NormalizeOptionalValue(options.ReasoningEffort) is not { } effort)
+        {
+            return;
+        }
+
+        try
+        {
+            await client.SetConfigOptionAsync(sessionId, "reasoning_effort", effort, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"Qwen Code rejected the reasoning level '{effort}': {ex.Message}", ex);
         }
     }
 
