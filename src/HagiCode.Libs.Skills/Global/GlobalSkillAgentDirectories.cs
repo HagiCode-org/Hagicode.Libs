@@ -55,6 +55,7 @@ public sealed record GlobalSkillRoot(string Path, string RealPath, IReadOnlyList
 /// <item><term>Grok Build</term><description><c>GROK_HOME</c>, <c>~/.grok</c>, <c>&lt;home&gt;/skills</c>, no; skills CLI and <c>GrokPluginPathRegistry</c>.</description></item>
 /// <item><term>Antigravity</term><description>none, <c>~/.gemini/config</c>, <c>&lt;home&gt;/skills</c>, no; skills CLI.</description></item>
 /// <item><term>Deep Agents</term><description>none, <c>~/.deepagents/agent</c>, <c>&lt;home&gt;/skills</c>, yes; skills CLI.</description></item>
+/// <item><term>Qwen Code</term><description><c>QWEN_HOME</c>, <c>~/.qwen</c>, <c>&lt;home&gt;/skills</c>, yes; verified against <c>qwen</c> 0.36.1.</description></item>
 /// <item><term>Kimi Code CLI</term><description>no folder of its own, reads <c>~/.agents/skills</c>; skills CLI.</description></item>
 /// </list>
 /// <para>
@@ -86,6 +87,7 @@ public static class GlobalSkillAgentDirectories
         new("Grok Build", "GROK_HOME", null, ".grok", "skills", ReadsSharedDirectory: false),
         new("Antigravity", null, null, ".gemini/config", "skills", ReadsSharedDirectory: false),
         new("Deep Agents", null, null, ".deepagents/agent", "skills", ReadsSharedDirectory: true),
+        new("Qwen Code", "QWEN_HOME", null, ".qwen", "skills", ReadsSharedDirectory: true),
         new("Kimi Code CLI", null, null, null, "skills", ReadsSharedDirectory: true),
     ];
 

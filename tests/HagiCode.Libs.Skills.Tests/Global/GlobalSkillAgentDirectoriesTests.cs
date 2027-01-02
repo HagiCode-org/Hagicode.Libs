@@ -15,7 +15,7 @@ public sealed class GlobalSkillAgentDirectoriesTests
 
         roots[0].Path.ShouldBe(P(Home, ".agents", "skills"));
         roots[0].IsShared.ShouldBeTrue();
-        roots[0].Agents.ShouldBe(["Codex", "GitHub Copilot", "OpenCode", "Pi", "Deep Agents", "Kimi Code CLI"]);
+        roots[0].Agents.ShouldBe(["Codex", "GitHub Copilot", "OpenCode", "Pi", "Deep Agents", "Qwen Code", "Kimi Code CLI"]);
 
         FolderOf(roots, "Claude Code").ShouldBe(P(Home, ".claude", "skills"));
         FolderOf(roots, "Codex").ShouldBe(P(Home, ".codex", "skills"));
@@ -30,6 +30,7 @@ public sealed class GlobalSkillAgentDirectoriesTests
         FolderOf(roots, "Grok Build").ShouldBe(P(Home, ".grok", "skills"));
         FolderOf(roots, "Antigravity").ShouldBe(P(Home, ".gemini", "config", "skills"));
         FolderOf(roots, "Deep Agents").ShouldBe(P(Home, ".deepagents", "agent", "skills"));
+        FolderOf(roots, "Qwen Code").ShouldBe(P(Home, ".qwen", "skills"));
         roots.Where(static root => !root.IsShared).ShouldNotContain(static root => root.Agents.Contains("Kimi Code CLI"));
     }
 
@@ -41,6 +42,7 @@ public sealed class GlobalSkillAgentDirectoriesTests
     [TestCase("PI_CODING_AGENT_DIR", "/cfg/pi", "Pi", "/cfg/pi/skills")]
     [TestCase("JUNIE_HOME", "/cfg/junie", "Junie", "/cfg/junie/skills")]
     [TestCase("GROK_HOME", "/cfg/grok", "Grok Build", "/cfg/grok/skills")]
+    [TestCase("QWEN_HOME", "/cfg/qwen", "Qwen Code", "/cfg/qwen/skills")]
     public void An_absolute_home_variable_replaces_the_default_home(string variable, string value, string agent, string expected)
     {
         if (OperatingSystem.IsWindows())
@@ -143,7 +145,7 @@ public sealed class GlobalSkillAgentDirectoriesTests
     public void Every_home_variable_is_listed()
     {
         GlobalSkillAgentDirectories.EnvironmentVariables.ShouldBe(
-            ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR", "HERMES_HOME", "JUNIE_HOME", "GROK_HOME"],
+            ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR", "HERMES_HOME", "JUNIE_HOME", "GROK_HOME", "QWEN_HOME"],
             ignoreOrder: true);
     }
 

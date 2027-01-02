@@ -88,7 +88,7 @@ public sealed class GlobalSkillListerTests
 
         var entry = List(home).Single();
 
-        entry.Agents.ShouldBe(["Codex", "Deep Agents", "GitHub Copilot", "Kimi Code CLI", "OpenCode", "Pi"]);
+        entry.Agents.ShouldBe(["Codex", "Deep Agents", "GitHub Copilot", "Kimi Code CLI", "OpenCode", "Pi", "Qwen Code"]);
     }
 
     [Test]
